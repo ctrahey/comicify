@@ -44,7 +44,7 @@ poses:
   standing-pointing:
     stance: standing
     description: standing, one arm pointing ahead
-    keywords: [point, gesture, indicat, show]
+    keywords: [point, gesture, gestur, indicat, show]
     base: standing
     joints:
       l_elb: [.22, .78, .15]
@@ -141,7 +141,7 @@ poses:
   walking:
     stance: standing
     description: mid-stride walk
-    keywords: [walk, stroll, plod, trudg, amble, step, march, crossing]
+    keywords: [walk, stroll, plod, trudg, amble, step, march, crossing, trot]
     base: standing
     joints:
       l_elb: [-.06, .64, .14]
@@ -171,7 +171,7 @@ poses:
   running:
     stance: standing
     description: running hard, leaning forward, arms pumping
-    keywords: [run, sprint, dash, race, rush, spring, bolt, chase, flee, zoom]
+    keywords: [run, sprint, dash, race, rush, spring, bolt, chase, flee, zoom, gallop]
     joints:
       head: [.10, .89, 0]
       neck: [.07, .80, 0]
@@ -249,7 +249,7 @@ poses:
   sitting-pointing:
     stance: sitting
     description: seated, one arm pointing ahead
-    keywords: [point]
+    keywords: [point, gestur]
     base: sitting
     joints:
       l_elb: [.2, .56, .16]

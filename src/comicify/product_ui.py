@@ -379,7 +379,11 @@ def screen_findings(panels: list[Panel], product: SubjectProduct, props: Props
 
 
 def _owners(quote: str, product: SubjectProduct) -> set[str]:
-    """Screens whose listed words make up a quoted phrase ('WAKE UP! SPRINT NOW!')."""
+    """Screens whose listed words make up a quoted phrase ('WAKE UP! SPRINT NOW!').
+
+    A single word matches only a whole screen text ('Pay', 'DRAFT'), never a word inside a
+    longer one: a label quoted in a scene ("the node strip lights 'Parse'") is not the
+    workflow chart that happens to contain it ("Email > Vendor > Parse > …")."""
     q = _norm(quote)
     if len(q) < 3:
         return set()
@@ -387,7 +391,9 @@ def _owners(quote: str, product: SubjectProduct) -> set[str]:
     for s in product.screens:
         for t in screen_texts(s):
             n = _norm(t.text)
-            if len(n) >= 3 and (_find(n, q) or _find(q, n)):
+            if len(n) < 3:
+                continue
+            if n == q or (_find(n, q) and " " in n) or (_find(q, n) and " " in q):
                 out.add(s.id)
     return out
 

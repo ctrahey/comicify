@@ -243,8 +243,11 @@ def test_over_the_shoulder_alone_looks_at_the_hands(chars):
     p, comp = _panel(shot="over-the-shoulder", cast=(("hare", "checking-watch", "standing",
                                                         .5),))
     b = plan_panel(p, comp, chars)
-    assert b.figure("hare").shoulder
-    assert _aim_error(b, "l_wri") < .05
+    hare = b.figure("hare")
+    assert hare.shoulder
+    # the hands in frame, the head at a side edge (not the back filling the frame)
+    assert .2 <= hare.hand.x <= .8 and .2 <= hare.hand.y <= .8
+    assert min(hare.head.x, 1 - hare.head.x) <= .23
 
 
 def test_high_and_low_angles_look_down_and_up(chars):
@@ -287,3 +290,20 @@ def test_search_keeps_the_main_character_framed_when_everyone_cannot_be(chars):
 
     s = solve(sp, Rect(600, 400), project)
     assert s.framed == "main" and s.move.pull >= 1.3
+
+
+def test_an_upright_tail_does_not_stand_a_dog_on_two_legs(chars):
+    """'upright' about a part (tail, ears) is not an upright body; trotting is walking."""
+    from comicify.blocking.plan import body_plan
+    tortoise = chars["tortoise"]
+    dog = tortoise.model_copy(deep=True)
+    dog.visual.species = "dog (medium mixed-breed)"
+    dog.visual.silhouette = "Medium four-legged dog trotting, with an upright wagging tail."
+    dog.visual.proportions = "Short sturdy legs, floppy ears."
+    assert body_plan(dog, False) == "quadruped"
+    assert blocked_pose(dog, "trotting-on-leash", "standing") == ("quadruped",
+                                                                  "quadruped-walking")
+    meerkat = dog.model_copy(deep=True)
+    meerkat.visual.species = "meerkat"
+    meerkat.visual.silhouette = "Stands upright on its hind legs, very upright ears."
+    assert body_plan(meerkat, False) == "biped"

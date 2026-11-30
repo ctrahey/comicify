@@ -302,6 +302,27 @@ def test_screen_lint_blocks_a_description_naming_another_screen(project):
     assert notes and all("blocks rendering" in n.problem for n in notes)
 
 
+def test_screen_lint_ignores_a_quoted_word_inside_a_longer_screen_text(project):
+    """A label quoted in a scene with no device ("the node strip lights 'Parse'") is not the
+    chart that happens to contain the word; a whole one-word screen text still counts."""
+    st = Store(project)
+    product = st.product().model_copy(deep=True)
+    product.screens.append(Screen(id="flow-chart", device="phone", purpose="the flow", elements=[
+        ScreenElement(kind="chart", content="Email > Vendor > Parse > Review"),
+        ScreenElement(kind="button", label="Approve")]))
+    sl = st.shotlist()
+    panel = next(p for p in sl.panels if not any(pp.screen for pp in p.props))
+    panel.description = "A glowing strip; the node 'Parse' lights up, then 'Review'."
+    assert screen_findings([panel], product, st.props()) == []
+    panel.description = "A glowing strip; a big 'Approve' sign lights up."
+    found = screen_findings([panel], product, st.props())
+    assert [f.problem for f in found] == [
+        f"{panel.id}: the description quotes 'Approve' from screen 'flow-chart' but no prop "
+        "shows a screen."]
+    panel.description = "The strip reads 'Vendor > Parse'."  # a phrase from the chart
+    assert screen_findings([panel], product, st.props())
+
+
 def test_feature_beats_must_show_their_screen(project):
     st = Store(project)
     found = feature_findings(st.story(), st.shotlist().panels, st.product())

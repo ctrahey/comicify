@@ -44,7 +44,7 @@ from .bodies import HUMAN_HEAD, Build, build_for, quadruped_pose
 from .poses import PoseLibrary, library, resolve
 from .scene import BoxP, Camera, Capsule, Dome, Scene
 
-VERSION = 4  # bump when the geometry changes: every clay re-renders
+VERSION = 5  # bump when the geometry changes: every clay re-renders
 
 HUMAN_M = 1.75  # a relative_height of 1.0, in metres
 CLAY_MAX_SIDE = 896  # px; the clay is a staging reference, not a final
@@ -73,12 +73,19 @@ LOW_PITCH = 8.0
 FLOOR_CLEAR = 0.06  # m, for a 1.75 m subject
 OTS_NEAR = 0.55  # the shoulder figure stands this share of the way to the camera
 OTS_EDGE = 0.55  # and this share of the half-frame toward its edge
+# alone, over their own shoulder: the camera's sideways offset (× height), then a pan until
+# the head projects within this share of a side edge
+OTS_ALONE_SIDE = .3
+OTS_ALONE_EDGE = .22
 LOW_AIM = {Shot.MEDIUM, Shot.OVER_THE_SHOULDER}  # shots aimed at a reclining/lying face
 LOW_POSES = ("reclining", "reclining-wrist", "lying")
 INTERIOR = ("office", "room", "kitchen", "interior", "indoor", "hallway", "lobby", "cab ")
 QUADRUPEDS = ("tortoise", "turtle", "dog", "puppy", "cat", "kitten", "horse", "pony", "cow",
               "pig", "sheep", "goat", "lion", "tiger", "wolf", "deer", "elephant", "bear")
 UPRIGHT = ("upright", "bipedal", "two legs", "hind legs", "walks like a person")
+# "upright" about a part, not the body ("an upright wagging tail", "upright ears")
+UPRIGHT_PART = re.compile(r"\bupright\s+(?:[a-z-]+\s+)?(?:tail|ears?|mane|fins?|whiskers|"
+                          r"horns?|antennae?|collar|crest|tufts?)\b")
 NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
 
 # Mannequin bones: (joint, joint or None for a sphere, radius × height)
@@ -201,7 +208,7 @@ def body_plan(character: Character, is_group: bool) -> str:
     if is_group:
         return "group"
     v = character.visual
-    words = f"{v.species} {v.silhouette} {v.proportions}".lower()
+    words = UPRIGHT_PART.sub(" ", f"{v.species} {v.silhouette} {v.proportions}".lower())
     if any(u in words for u in UPRIGHT):
         return "biped"
     if v.width_ratio > 1.0 or any(q in v.species.lower() for q in QUADRUPEDS):
@@ -651,8 +658,22 @@ class _Builder:
                 back = np.array([-math.cos(shoulder.yaw), 0, -math.sin(shoulder.yaw)])
                 side = np.array([-math.sin(shoulder.yaw), 0, math.cos(shoulder.yaw)])
                 pos = sh["head"] + back * .45 * shoulder.height_m + \
-                    side * .22 * shoulder.height_m + np.array([0, .1 * shoulder.height_m, 0])
+                    side * OTS_ALONE_SIDE * shoulder.height_m + \
+                    np.array([0, .1 * shoulder.height_m, 0])
                 cam = Camera(pos, np.array(wr, float), vfov)
+                # Pan until the head sits at a frame edge, the hands still in frame: aimed
+                # squarely at the hands, a broad figure's back fills the frame.
+                hu = cam.project(sh["head"], aspect)[0]
+                right = cam.basis()[1] * (1.0 if hu < .5 else -1.0)
+                for d in np.linspace(0, .5 * shoulder.height_m, 26)[1:]:
+                    if min(hu, 1 - hu) <= OTS_ALONE_EDGE:
+                        break
+                    moved = Camera(pos, np.array(wr, float) + right * d, vfov)
+                    u = moved.project(sh["head"], aspect)[0]
+                    w = moved.project(wr, aspect)[0]
+                    if not .2 <= w <= .8:
+                        break
+                    cam, hu = moved, u
             else:
                 hd = parts[subject.character]["head"]
                 side = -1.0 if shoulder.origin[0] < subject.origin[0] else 1.0

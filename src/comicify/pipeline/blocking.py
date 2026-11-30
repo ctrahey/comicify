@@ -39,7 +39,7 @@ from ..models.lettering import PanelLayout, PlannedFace
 from ..render.geometry import panel_frames
 from .core import Context, Job, Output
 
-LAYOUT_VERSION = 4
+LAYOUT_VERSION = 5
 LETTERED_VERSION = 1
 PLATE_VERSION = 2  # the composite insert's flat device over the clay (Phase 4)
 INPUT_SHRINK = 0.88  # the render's input letters are drawn smaller, so its copies fall under ours
@@ -175,11 +175,13 @@ def plan_and_letter(pid: str, c: dict) -> tuple[Blocking, PanelLayout]:
             return solve(sp, rect, lambda mv: proj.project(mv.rise, mv.pull, mv.shift),
                          obstacles_for(dev), exempt)
         found["s"] = run(device)
-        if device is not None and _device_hit(found["s"], device, rect):
-            # the letters don't fit beside the device: fit the device under them instead
+        if device is not None and found["s"].letters:
+            # the device under the letters instead: when they don't fit beside it, or when
+            # that draws it larger (a short caption over a wide insert), so its words read
+            hit = _device_hit(found["s"], device, rect)
             lower = device_plate(panel, c.get("product"), c["props"], rect,
                                  below=max(L.box[3] for L in found["s"].letters) / rect.h)
-            if lower is not None:
+            if lower is not None and (hit or _glass_area(lower) > LARGER * _glass_area(device)):
                 again = run(lower)
                 if not _device_hit(again, lower, rect):
                     found["s"], found["device"] = again, lower
@@ -202,6 +204,12 @@ def plan_and_letter(pid: str, c: dict) -> tuple[Blocking, PanelLayout]:
 
 
 MIN_DEVICE_H = 0.3  # a device fitted under the letters keeps at least this panel height
+LARGER = 1.15  # the device moves under the letters when its glass grows by this factor
+
+
+def _glass_area(dev) -> float:
+    g = dev.glass
+    return (g[2] - g[0]) * (g[3] - g[1])
 
 
 def _device_hit(sol, dev, rect: Rect) -> bool:
