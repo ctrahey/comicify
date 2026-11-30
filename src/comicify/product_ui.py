@@ -30,6 +30,7 @@ it are not.
 from __future__ import annotations
 
 import difflib
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -43,7 +44,7 @@ LEGIBLE_SHOTS = {Shot.INSERT, Shot.EXTREME_CLOSE_UP, Shot.CLOSE_UP, Shot.OVER_TH
 LARGE_SCALE = 1.5
 KEY_COLOR = (255, 0, 255)  # the blank screen the model keeps for a composite
 KEY_HEX = "#FF00FF"
-SCREEN_VERSION = 4  # bump when the screen rule, compositing or comparison changes
+SCREEN_VERSION = 5  # bump when the screen rule, compositing or comparison changes
 _TONE = {"accent": "highlighted", "positive": "green", "negative": "red"}
 _SLUG = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b")
 _QUOTED = re.compile(r"(?<![A-Za-z])['\"‘“]([^'\"’”]{2,}?)['\"’”](?![A-Za-z])")
@@ -570,6 +571,13 @@ def composite_screen(art, window, rect, glass, raster):
           int(np.percentile(xs, 99.5)) + 1, int(np.percentile(ys, 99.5)) + 1]
     p = KEY_PAD
     box = [max(0, bx[0] - p), max(0, bx[1] - p), min(W, bx[2] + p), min(H, bx[3] + p)]
+    # the words go where the reader sees them: a drawn screen the panel's frame cuts gets
+    # the screen laid out in its visible part, so no word is cut by the frame
+    vis = [max(box[0], math.ceil(x0)), max(box[1], math.ceil(y0)),
+           min(box[2], math.floor(x1)), min(box[3], math.floor(y1))]
+    fitted = vis != box and vis[2] - vis[0] >= 8 and vis[3] - vis[1] >= 8
+    if fitted:
+        box = vis
     m = Image.fromarray((mask[box[1]:box[3], box[0]:box[2]] * 255).astype(np.uint8))
     m = m.filter(ImageFilter.MaxFilter(2 * p - 1))  # cover the antialiased fringe
     scr = raster(box[2] - box[0], box[3] - box[1])
@@ -577,4 +585,6 @@ def composite_screen(art, window, rect, glass, raster):
     found = (bx[0] / W, bx[1] / H, bx[2] / W, bx[3] / H)
     share = n / planned_area if planned_area else 1.0
     return out, found, (f"screen composited into the drawn screen at {bx} ({share:.0%} of "
-                        f"the planned area)")
+                        f"the planned area)" + (f"; laid out in its visible part {box} (the "
+                                                f"frame cuts the drawn screen)" if fitted
+                                                else ""))

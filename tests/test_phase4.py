@@ -395,3 +395,17 @@ def test_compare_screen_on_an_exact_composite(project):
                           exact=True).problems
     assert compare_screen(ok + ["Margin: 0:02"], s, product, legible=True,
                           exact=True).problems
+
+
+def test_composite_cut_by_the_frame_lays_the_screen_out_in_its_visible_part():
+    art = _key_art(glass=(150, 100, 250, 290))  # drawn past the crop's bottom (y 250)
+    sizes = []
+
+    def raster(w, h):
+        sizes.append((w, h))
+        return _raster(w, h)
+    out, found, note = composite_screen(art, [0, 0, 400, 250], Rect(400, 250),
+                                        [150 / 400, 100 / 250, 250 / 400, 1.0], raster)
+    assert found is not None and "visible part" in note
+    assert sizes[-1][1] <= 250 - 100 + 3  # the screen's layout ends at the frame
+    assert tuple(np.asarray(out)[200, 200]) == (10, 20, 200)

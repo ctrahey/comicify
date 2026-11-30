@@ -419,13 +419,20 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
                                       f" asked")
     probs += screen_probs
     if screen is not None and screen["plan"].legible:
-        # a screen that must be read is staged inside the frame, clear of its edges
+        # a screen that must be read is staged inside the frame: one the frame cuts a little
+        # still reads (a composite's words are laid out in its visible part; a drawn one's
+        # cut words fail the reading), one the frame cuts heavily is a staging failure
         main = glass_px if glass_px is not None else max(
             screens, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), default=None)
         cut = edges_cut(main, rect) if main is not None else []
         if cut:
-            probs.append(f"staging: the screen runs off the panel's {' and '.join(cut)} "
-                         f"edge")
+            seen = visible_share(main, rect)
+            where = f"the panel's {' and '.join(cut)} edge"
+            if seen < MIN_VISIBLE:
+                probs.append(f"staging: the screen runs off {where} ({seen:.0%} of it "
+                             f"in the panel)")
+            else:
+                a.notes.append(f"the screen touches {where} ({seen:.0%} of it in the panel)")
     probs += [f"{w}: face far from the plan" for w in far]
     if sides_swapped(sp, faces):
         probs.append("the art swapped the conversation's sides")
@@ -435,6 +442,17 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
 
 EDGE_PANEL = 0.01  # a screen this close to the panel's edge (panel share) runs off it…
 EDGE_GLASS = 0.06  # …plus this share of the screen's own size (its bezel would be cut)
+
+
+MIN_VISIBLE = 0.8  # a legible screen keeps at least this share of itself inside the panel
+
+
+def visible_share(box, rect: Rect) -> float:
+    x0, y0, x1, y1 = box
+    area = max(1e-9, (x1 - x0) * (y1 - y0))
+    w = max(0.0, min(x1, rect.w) - max(x0, 0.0))
+    h = max(0.0, min(y1, rect.h) - max(y0, 0.0))
+    return w * h / area
 
 
 def edges_cut(box, rect: Rect) -> list[str]:

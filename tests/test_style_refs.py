@@ -117,3 +117,11 @@ def test_a_phone_in_a_wide_short_area_lies_on_its_side():
     assert wide.body.x >= 500 and wide.body.x + wide.body.w <= 1100
     tall = plate("phone", Box(100, 20, 200, 260), 300)
     assert tall.body.h > tall.body.w
+
+
+def test_a_screen_mostly_inside_the_frame_still_reads():
+    from comicify.pipeline.render_loop import visible_share
+    r = Rect(900, 300)
+    assert visible_share([600, 40, 860, 260], r) == 1.0
+    assert 0.85 < visible_share([600, 100, 860, 330], r) < 0.9
+    assert visible_share([600, 100, 1100, 400], r) < 0.5
