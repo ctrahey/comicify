@@ -13,6 +13,8 @@
   - paint to the image's edges: the model otherwise draws its own white margin and border
     (Phase 1/3: p3, p8, p9); a deterministic trim catches what still slips through
   - no text or lettering: ours is drawn on top
+  - a character-less object panel (an insert with no character sheet) gets a style reference:
+    a crop of a painted panel of its set, style only, and its object sits in the set
   - a product screen (Phase 4, product_ui): only its on-screen words with their roles, never
     the screen's purpose or notes; a composite insert's screen is a flat key-magenta area the
     model keeps blank, and code fills it with the exact screen
@@ -40,6 +42,7 @@ border and no frame. Its gray shapes are placeholders, not objects to draw.
 {% if props %}{{ props }}. {% endif %}
 {% if screens %}{{ screens }} {% endif %}
 {% if placeholders %}The gray boxes in image 1 are only placeholders for {{ placeholders }} from {{ set_name }}, never cubes. {% endif %}
+{% if style_ref %}Image {{ style_ref }} is a style reference only: a crop of another panel of this comic set in {{ set_name }}. Match its drawing style, line work, colors, palette and lighting, and draw the setting the way it does; copy none of its people, objects, text or layout. {{ environment }} {% endif %}
 Background: {{ background }}. Light: {{ light }}.
 {% if lettered %}
 Add no other lettering, balloons or sound effects{% if screen_mode == "composite" %}; the screen stays blank magenta{% elif screen_mode %}; the screen shows only its listed words{% elif screens %}; screens show only small interface marks{% endif %}.

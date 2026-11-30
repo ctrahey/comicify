@@ -171,6 +171,11 @@ class Store:
         """Generative looks: the panel's finished raster art."""
         return self.look_assets / "panels" / f"{panel_id}{ext}"
 
+    def panel_style_path(self, panel_id: str) -> Path:
+        """Generative looks: a character-less panel's style reference (a crop of a nearby
+        painted panel of its set)."""
+        return self.look_assets / "panels" / f"{panel_id}.style.png"
+
     def panel_check_path(self, panel_id: str) -> Path:
         """Generative looks: the panel's render attempts, checks and final letters."""
         return self.look_assets / "panels" / f"{panel_id}.check.yaml"

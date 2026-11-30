@@ -275,11 +275,15 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
                  set_: Set | None, props: dict[str, Prop], comp: PanelComposition | None,
                  groups: set[str], ref_index: dict[str, int],
                  placeholders: list[str] = (), screens: bool = False,
-                 lettered: bool = False, screen=None) -> CompiledPrompt:
+                 lettered: bool = False, screen=None,
+                 style_ref: int | None = None) -> CompiledPrompt:
     """`ref_index`: character id → 1-based image number of their sheet (image 1 is the clay).
     `screen`: (Screen, ScreenPlan) of the panel's product screen (Phase 4): only its on-screen
     words reach the prompt, or, for a composite, a blank key-color screen. `placeholders`:
-    the blocking's boxes as roles, or (role, set furniture name) pairs (Phase 6)."""
+    the blocking's boxes as roles, or (role, set furniture name) pairs (Phase 6).
+    `style_ref`: the image number of a style reference (a character-less object panel: a
+    crop of a painted panel of the same set); the object then sits in its set, drawn to the
+    frame's edges, rather than on the shot's plain wash."""
     from .blocking.plan import shoulder_of
     from .product_ui import screen_ui
     shoulder = shoulder_of(panel, groups)
@@ -334,7 +338,9 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
         "placeholders": " and ".join(dict.fromkeys(
             (p[1] or placeholder_name(p[0], set_)) if isinstance(p, tuple)
             else placeholder_name(p, set_) for p in placeholders)),
-        "background": background_phrase(art, shot, set_name),
+        "background": background_phrase(art, Shot.WIDE if style_ref else shot, set_name),
+        "style_ref": style_ref or 0,
+        "environment": _environment(panel, props, screen, set_name) if style_ref else "",
         "light": _sentence(panel.light) if panel.light else "soft daylight",
         "headroom": headroom_phrase(comp),
         "lettered": lettered,
@@ -354,3 +360,15 @@ def _description(text: str, screen) -> str:
 def _holder(plan, characters: dict[str, Character]) -> str | None:
     ch = characters.get(plan.held_by) if plan.held_by else None
     return ch.name if ch else None
+
+
+def _environment(panel: Panel, props: dict[str, Prop], screen, set_name: str) -> str:
+    """Where a character-less panel's object sits: in its set, never floating."""
+    if screen is not None:
+        thing = screen[1].device
+    else:
+        named = [props[pp.prop].name for pp in panel.props if pp.prop in props]
+        thing = named[0] if named else "subject"
+    return (f"The {thing} is part of {set_name}: draw the setting around and behind it all "
+            f"the way to every edge of the frame, so it never floats on a blank or plain "
+            f"background.")
