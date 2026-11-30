@@ -346,3 +346,52 @@ def test_screen_ui_wording(project):
     text = screen_ui(s, plan.__class__(**{**plan.__dict__, "screen": s.id}))
     assert "'SPRINT NOW!' notification" in text and "nothing is written on the screen" in text
     assert "rule legible" not in text
+
+
+def test_compare_screen_tolerates_misreads_occlusion_and_small_screens(project):
+    from comicify.product_ui import misread
+    product = _product(project)
+    s = screens_by_id(product)["win-window-alarm"]
+    ok = ["SPRINT NOW!", "Hare @ max", "Finish 4:58 (99%)", "Tortoise @ avg",
+          "Finish 5:00 (100%)", "Margin: 0:02"]
+    # one letter off in a long word: a misread, noted, not failed
+    one = [x.replace("Tortoise", "Tortoisc") for x in ok]
+    r = compare_screen(one, s, product, legible=True)
+    assert r.problems == [] and any("one letter off" in n for n in r.notes)
+    assert misread("lantern works ltd", "lantern wonks ltd")
+    assert not misread("lantern works ltd", "lantern wonks lid")  # two words in three
+    assert not misread("oak", "oat")  # short words: another word
+    assert not misread("total $150", "total $450")  # a changed amount is wrong
+    # a changed number never passes
+    wrong_num = [x.replace("4:58", "4:59") for x in ok]
+    assert compare_screen(wrong_num, s, product, legible=True).problems
+    # another screen's words never pass, near or exact
+    assert compare_screen(ok + ["Wake when win-able"], s, product, legible=True).problems
+    # a medium shot's small drawn screen: garbled words are noted, not failed
+    garbled = [x.replace("Tortoise", "Tortiose") for x in ok]
+    assert compare_screen(garbled, s, product, legible=False).problems == []
+    assert compare_screen(garbled, s, product, legible=True).problems
+    # a repeated notification of two words or fewer on a drawn screen is a note
+    rep = compare_screen(ok + ["SPRINT NOW!"], s, product, legible=True)
+    assert rep.problems == [] and any("twice" in n for n in rep.notes)
+
+
+def test_compare_screen_on_an_exact_composite(project):
+    product = _product(project)
+    s = screens_by_id(product)["win-window-alarm"]
+    ok = ["SPRINT NOW!", "Hare @ max", "Finish 4:58 (99%)", "Tortoise @ avg",
+          "Finish 5:00 (100%)", "Margin: 0:02"]
+    thumb = ok[:-1]  # a thumb over the last line
+    r = compare_screen(thumb, s, product, legible=True, exact=True, hidden=["Margin: 0:02"])
+    assert r.problems == [] and any("hidden" in n for n in r.notes)
+    cut = [x.replace("Tortoise @ avg", "Tortoise @ av") for x in ok]
+    assert compare_screen(cut, s, product, legible=True, exact=True).problems == []
+    # mostly covered: the screen doesn't read, whatever pasted under the hand
+    mostly = compare_screen(["SPRINT NOW!"], s, product, legible=True, exact=True,
+                            hidden=ok[1:])
+    assert any("mostly hidden" in p for p in mostly.problems)
+    # words drawn on top of the paste still fail
+    assert compare_screen(ok + ["Wake when win-able"], s, product, legible=True,
+                          exact=True).problems
+    assert compare_screen(ok + ["Margin: 0:02"], s, product, legible=True,
+                          exact=True).problems

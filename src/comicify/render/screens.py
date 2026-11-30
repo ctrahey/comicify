@@ -72,6 +72,7 @@ def _fraction(el: ScreenElement) -> float:
 class _Row:
     height: float
     draw: Callable[[float], list[Node]]  # y → nodes
+    width: float = 0.0  # its widest unbreakable text (a long address can't wrap)
 
 
 def _value(text: str | None) -> float | None:
@@ -126,7 +127,7 @@ def screen_nodes(screen: Screen, box: Box, theme: Theme, *, full: bool = False) 
                 for g in groups]
         gap = font.size * 0.45
         total = sum(r.height for r in rows) + gap * max(0, len(rows) - 1)
-        if total <= inner.h:
+        if total <= inner.h and max((r.width for r in rows), default=0) <= inner.w * 1.001:
             break
 
     y = inner.y + max(0.0, (inner.h - total) / 2)
@@ -194,7 +195,8 @@ def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme,
 
     if el.kind == K.HEADLINE:
         b = tx.block(label, font.scaled(1.35), box.w)
-        return _Row(b.height, lambda y: [b.place(cx, y, accent if el.emphasis else fg)])
+        return _Row(b.height, lambda y: [b.place(cx, y, accent if el.emphasis else fg)],
+                    b.width)
 
     if el.kind == K.GAUGE:
         lb = tx.block(el.label or "", font.scaled(0.85), box.w)
@@ -230,7 +232,7 @@ def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme,
                                                    3), rx=pad * 1.4),
                     title.place(box.x + pad, y + pad, "#6b7080", align="left"),
                     body.place(box.x + pad, y + pad + title.height, "#1b1b1f", align="left")]
-        return _Row(h, card)
+        return _Row(h, card, max(title.width, body.width) + 2 * pad)
 
     if el.kind == K.ICON:
         d = font.size * 1.6
@@ -252,7 +254,8 @@ def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme,
                 out.append(b.place(box.x, y, fg, align="left"))
                 y += b.height
             return out
-        return _Row(sum(b.height for b in blocks), lst)
+        return _Row(sum(b.height for b in blocks), lst,
+                    max((b.width for b in blocks), default=0.0))
 
     if el.kind in (K.CHART, K.MAP, K.IMAGE):
         h = box.h * 0.3
@@ -273,7 +276,7 @@ def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme,
 
     # TEXT and anything else
     b = tx.block(label, font, box.w)
-    return _Row(b.height, lambda y: [b.place(cx, y, color)])
+    return _Row(b.height, lambda y: [b.place(cx, y, color)], b.width)
 
 
 # --- Phase 4: composite screens -----------------------------------------------------------
@@ -292,9 +295,13 @@ class Plate:
     strap: Box | None = None
 
 
+LANDSCAPE = 1.6  # a phone's area at least this wide (w/h) holds the phone on its side
+
+
 def plate(device: str, area: Box, panel_h: float) -> Plate:
     """The same shapes `device_frame` draws, as boxes (a watch's strap runs the panel's
-    height: the wrist goes through it)."""
+    height: the wrist goes through it), except that a phone in a wide, short area lies on
+    its side, sized to the panel."""
     d = device.lower()
     if "watch" in d:
         s = min(area.w, area.h) * 0.82
@@ -304,6 +311,15 @@ def plate(device: str, area: Box, panel_h: float) -> Plate:
         g = Box(x + inset, y + inset, s - 2 * inset, s - 2 * inset)
         return Plate("watch", Box(x, y, s, s), s * 0.24, g, min(g.w, g.h) * 0.16,
                      Box(x + (s - strap_w) / 2, 0, strap_w, panel_h))
+    if "phone" in d and area.w >= LANDSCAPE * area.h:
+        # a wide, short area: the phone turned on its side fills it (upright, it would be a
+        # sliver in the middle of a wide panel)
+        w = min(area.w * 0.94, area.h * 0.94 / 0.5)
+        h = w * 0.5
+        x, y = area.x + (area.w - w) / 2, area.y + (area.h - h) / 2
+        inset = h * 0.06
+        g = Box(x + inset * 1.6, y + inset, w - inset * 3.2, h - 2 * inset)
+        return Plate("phone", Box(x, y, w, h), h * 0.14, g, min(g.w, g.h) * 0.06)
     if "phone" in d:
         h = min(area.h * 0.94, area.w * 0.94 / 0.5)
         w = h * 0.5

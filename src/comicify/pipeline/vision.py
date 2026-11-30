@@ -95,6 +95,18 @@ class CheckScreen(Check):
                     "is plausible interface text.")
 
 
+class CheckCompositeScreen(CheckScreen):
+    """A composited screen (its words pasted exactly by code): vision also says which listed
+    words it can't see because something in front of the glass covers them, so code can
+    tell a hand over the screen from wrong words."""
+
+    screen_text_hidden: list[str] = Field(
+        default_factory=list,
+        description="Listed words of the screen that you cannot read because a hand, finger, "
+                    "thumb or other object drawn in front of the screen covers them (wholly "
+                    "or in part), copied as listed. Empty if nothing covers the screen.")
+
+
 @dataclass(frozen=True)
 class CastEntry:
     id: str
@@ -132,8 +144,14 @@ class LLMVision:
     def verify(self, image, cast, lines, groups, screen=None):
         p = prompting.render("vision-verify", cast=cast, lines=lines, groups=groups,
                              screen=screen)
-        r = self.llm.vision(p, [(image, _media(image))], CheckScreen if screen else Check)
+        r = self.llm.vision(p, [(image, _media(image))], check_type(screen))
         return r.output, (Usage() if r.cached else r.usage)
+
+
+def check_type(screen: dict | None) -> type[Check]:
+    if not screen:
+        return Check
+    return CheckCompositeScreen if screen.get("composite") else CheckScreen
 
 
 def vision_version() -> str:

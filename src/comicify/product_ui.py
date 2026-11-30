@@ -43,7 +43,7 @@ LEGIBLE_SHOTS = {Shot.INSERT, Shot.EXTREME_CLOSE_UP, Shot.CLOSE_UP, Shot.OVER_TH
 LARGE_SCALE = 1.5
 KEY_COLOR = (255, 0, 255)  # the blank screen the model keeps for a composite
 KEY_HEX = "#FF00FF"
-SCREEN_VERSION = 3  # bump when the screen rule, compositing or comparison changes
+SCREEN_VERSION = 4  # bump when the screen rule, compositing or comparison changes
 _TONE = {"accent": "highlighted", "positive": "green", "negative": "red"}
 _SLUG = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b")
 _QUOTED = re.compile(r"(?<![A-Za-z])['\"‘“]([^'\"’”]{2,}?)['\"’”](?![A-Za-z])")
@@ -145,7 +145,8 @@ def screen_ui(s: Screen, plan: ScreenPlan, holder: str | None = None) -> str:
                 f"1. Its "
                 f"screen is a blank, flat, solid magenta ({KEY_HEX}) area, exactly as in image "
                 f"1: keep it perfectly flat magenta, with no text, icons, reflections or "
-                f"shading on it; the screen is filled in later.")
+                f"shading on it, and no magenta glow or colored light spilling around the "
+                f"device; the screen is filled in later.")
     size = "large and legible" if plan.legible else "legible"
     return (f"The {dev}'s screen is {size}: {_article(dev)} {dev} showing a plain app "
             f"interface with the words " + "; ".join(ui_words(s)) + ". Besides these and small "
@@ -159,14 +160,16 @@ class ScreenText:
 
     text: str
     required: bool  # must be read on a legible screen
+    chrome: bool = False  # a title, heading or notification: interfaces repeat these
 
 
 def screen_texts(s: Screen) -> list[ScreenText]:
-    out = [ScreenText(s.title, True)] if s.title else []
+    out = [ScreenText(s.title, True, True)] if s.title else []
     for e in s.elements:
+        chrome = e.kind in (K.HEADLINE, K.NOTIFICATION)
         for t, req in _element_texts(e):
             if t and t.strip():
-                out.append(ScreenText(t.strip(), req and len(_norm(t)) >= 2))
+                out.append(ScreenText(t.strip(), req and len(_norm(t)) >= 2, chrome))
     return out
 
 
@@ -243,24 +246,72 @@ class ScreenReading:
     notes: list[str] = field(default_factory=list)
 
 
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance (insert, delete, substitute)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+MISREAD_MIN_LETTERS = 4  # a shorter word one letter off is another word ("oak"/"oat")
+
+
+def misread(want: str, got: str) -> bool:
+    """`got` is `want` with single-character misreads: the same words in the same order,
+    each identical or one edit away, only in words of ≥4 letters without digits (a changed
+    amount or count is a wrong screen, never a misread), and at most one word in three."""
+    ws, gs = want.split(), got.split()
+    if len(ws) != len(gs) or want == got:
+        return False
+    edits = 0
+    for w, g in zip(ws, gs):
+        if w == g:
+            continue
+        if (any(c.isdigit() for c in w + g) or len(w) < MISREAD_MIN_LETTERS
+                or _edits(w, g) > 1):
+            return False
+        edits += 1
+    return edits <= max(1, len(ws) // 3)
+
+
 def compare_screen(read: list[str], s: Screen, product: SubjectProduct, *, legible: bool,
-                   wrong: list[str] = (), read_legible: bool | None = None) -> ScreenReading:
+                   wrong: list[str] = (), read_legible: bool | None = None,
+                   exact: bool = False, hidden: list[str] = ()) -> ScreenReading:
     """Free code comparison of the screen text vision read against product.yaml (Phase 4):
     misspellings, missing or duplicated fields, another screen's words, author notes. Vision
-    reads what it expects (E17b), so the comparison is exact where it can be."""
+    reads what it expects (E17b), so the comparison is exact where it can be.
+
+    Tolerated (noted, not failed): a single-character misread of a listed text (`misread`);
+    a repeated title, heading or notification of up to two words on a drawn screen (an
+    inbox shows "New mail" as a banner and as a header); a misspelt or garbled text on a
+    screen that need not be legible (a medium shot's small drawn screen). `exact`: the
+    screen was composited from code, so its words are right by construction: a text read
+    wrong or not at all is vision's misreading or something in front of the glass (`hidden`:
+    the listed texts vision saw covered by a hand or object), unless most of it is hidden."""
     out = ScreenReading()
     items = [_norm(r) for r in read if _norm(r)]
     hay = " | ".join(items)
     flow = " ".join(items)  # a field wrapped over two lines is read as two items
     texts = screen_texts(s)
     mine = {_norm(t.text) for t in texts}
+    others = {_norm(t.text) for o in product.screens if o.id != s.id for t in screen_texts(o)}
+    covered = [_norm(h) for h in hidden if _norm(h)]
+
+    def is_hidden(n: str) -> bool:
+        return any(n == h or _find(n, h) or _find(h, n) for h in covered)
     if not items:
-        if legible:
+        if legible and not (exact and covered):
             out.problems.append(f"screen: no screen text legible ({s.id} must be readable)")
         return out
     if wrong:
         out.problems.append("screen: wrong text " + "; ".join(f"'{w}'" for w in wrong)[:120])
     seen_missing = False
+    required = [t for t in texts if t.required and _norm(t.text)]
+    unseen = 0  # required texts an exact screen showed but vision saw covered
     for t in texts:
         n = _norm(t.text)
         if not n:
@@ -271,14 +322,36 @@ def compare_screen(read: list[str], s: Screen, product: SubjectProduct, *, legib
                                          hay))
             longer = [m for m in mine if m != n and n in m and _find(m, hay)]
             if max(hits, occurrences) >= 2 and not longer and len(n) >= 3:
-                out.problems.append(f"screen: '{t.text}' appears twice")
+                if t.chrome and not exact and len(n.split()) <= 2:
+                    out.notes.append(f"screen: '{t.text}' shows twice (a repeated "
+                                     f"title or notification)")
+                else:
+                    out.problems.append(f"screen: '{t.text}' appears twice")
             continue
         score, got = _fuzzy(n, [*items, flow])
-        if score >= NEAR and len(n) >= 3:
-            out.problems.append(f"screen: '{t.text}' reads '{got}'")
+        if exact and is_hidden(n):
+            out.notes.append(f"screen: '{t.text}' hidden by something in front of the screen")
+            unseen += t.required
+        elif score >= NEAR and len(n) >= 3:
+            if got in mine or got in others:
+                out.problems.append(f"screen: '{t.text}' reads '{got}'")  # a real other text
+            elif misread(n, got):
+                out.notes.append(f"screen: '{t.text}' read as '{got}' (one letter off)")
+            elif exact:
+                out.notes.append(f"screen: '{t.text}' read as '{got}' (the screen is exact)")
+            elif not legible:
+                out.notes.append(f"screen: '{t.text}' drawn as '{got}' on a small screen")
+            else:
+                out.problems.append(f"screen: '{t.text}' reads '{got}'")
         elif t.required and legible:
-            out.problems.append(f"screen: '{t.text}' missing")
-            seen_missing = True
+            if exact:
+                out.notes.append(f"screen: '{t.text}' not read (the screen is exact)")
+            else:
+                out.problems.append(f"screen: '{t.text}' missing")
+                seen_missing = True
+    if exact and required and unseen * 2 > len(required):
+        out.problems.append(f"screen: mostly hidden ({unseen} of {len(required)} texts "
+                            f"covered)")
     for other in product.screens:
         if other.id == s.id:
             continue
@@ -305,7 +378,7 @@ def spec_for_verify(panel: Panel, s: Screen, plan: ScreenPlan) -> dict:
     """What the verify call is told about the screen (the author note labelled as one)."""
     # A drawn screen is transcribed without its listed words: vision reads what it expects
     # (E17b silently corrected a misspelled company name and passed a duplicated line), so code compares instead.
-    return {"id": s.id, "device": plan.device,
+    return {"id": s.id, "device": plan.device, "composite": plan.mode == "composite",
             "words": ui_words(s) if plan.mode == "composite" else [],
             "panel": strip_ids(" ".join(panel.description.split())),
             "notes": [x for x in [s.purpose, *(e.note for e in s.elements)] if x],

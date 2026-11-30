@@ -41,7 +41,7 @@ from .core import Context, Job, Output
 
 LAYOUT_VERSION = 5
 LETTERED_VERSION = 1
-PLATE_VERSION = 2  # the composite insert's flat device over the clay (Phase 4)
+PLATE_VERSION = 3  # the composite insert's flat device over the clay (Phase 4)
 INPUT_SHRINK = 0.88  # the render's input letters are drawn smaller, so its copies fall under ours
 INPUT_WIDTH = 1024
 EAR_WORDS = ("ear", "head", "bud")

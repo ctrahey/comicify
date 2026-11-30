@@ -42,7 +42,7 @@ from .vision import CastEntry, Line, problems, vision_version
 MAX_ATTEMPTS = 3
 REFUSAL_RETRIES = 2  # content-policy refusals asked again per attempt (not billed)
 REMOVE_TEMPLATE = "panel-render/remove.md.j2"
-POSTART_VERSION = 4
+POSTART_VERSION = 5
 VERIFY_MAX_SIDE = 1400
 
 
@@ -404,7 +404,9 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
             reading = compare_screen(getattr(verdict, "screen_text", []), screen["screen"],
                                      screen["product"], legible=screen["plan"].legible,
                                      wrong=getattr(verdict, "screen_text_wrong", []),
-                                     read_legible=getattr(verdict, "screen_legible", None))
+                                     read_legible=getattr(verdict, "screen_legible", None),
+                                     exact=glass_px is not None,
+                                     hidden=getattr(verdict, "screen_text_hidden", []))
             probs += reading.problems
             a.notes += reading.notes
         for x in verdict.characters:  # crowds grow (Phase 1): flag a big overshoot, don't fail
@@ -416,11 +418,33 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
                                       f"{want[0] if want[0] == want[1] else f'{want[0]}–{want[1]}'}"
                                       f" asked")
     probs += screen_probs
+    if screen is not None and screen["plan"].legible:
+        # a screen that must be read is staged inside the frame, clear of its edges
+        main = glass_px if glass_px is not None else max(
+            screens, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), default=None)
+        cut = edges_cut(main, rect) if main is not None else []
+        if cut:
+            probs.append(f"staging: the screen runs off the panel's {' and '.join(cut)} "
+                         f"edge")
     probs += [f"{w}: face far from the plan" for w in far]
     if sides_swapped(sp, faces):
         probs.append("the art swapped the conversation's sides")
     a.problems = probs
     a.passed = not probs
+
+
+EDGE_PANEL = 0.01  # a screen this close to the panel's edge (panel share) runs off it…
+EDGE_GLASS = 0.06  # …plus this share of the screen's own size (its bezel would be cut)
+
+
+def edges_cut(box, rect: Rect) -> list[str]:
+    """The panel edges a screen box (panel px) touches or crosses: the device is cut by the
+    frame, so its words may be too (a staging failure, re-rolled like any other)."""
+    x0, y0, x1, y1 = box
+    m = EDGE_GLASS * min(x1 - x0, y1 - y0)
+    mx, my = EDGE_PANEL * rect.w + m, EDGE_PANEL * rect.h + m
+    return [e for e, hit in (("left", x0 < mx), ("top", y0 < my), ("right", x1 > rect.w - mx),
+                             ("bottom", y1 > rect.h - my)) if hit]
 
 
 def crowd_limit(want: tuple[int, int]) -> int:

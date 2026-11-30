@@ -41,4 +41,8 @@ should not be written on the screen: "{{ n }}"
 Read the screen and copy every word group on it exactly as drawn, letter for letter: do
 not correct spelling, do not fill in words you expect but can't read, and list a repeated
 line twice. Report anything that is not plausible interface text for this screen.
+{% if screen.composite is defined and screen.composite %}
+If a hand, finger, thumb or object drawn in front of the screen covers some of its words,
+list the covered words as listed above under screen_text_hidden, rather than guessing them.
+{% endif %}
 {% endif %}
