@@ -74,10 +74,33 @@ class _Row:
     draw: Callable[[float], list[Node]]  # y → nodes
 
 
-def screen_nodes(screen: Screen, box: Box, theme: Theme) -> Group:
-    """Lay out a screen's elements top to bottom, shrinking type until they fit."""
+def _value(text: str | None) -> float | None:
+    """A chart value as a number: '0:58' → 58 s, '1:02:03' → seconds, '42%' → 42, '3.5' → 3.5."""
+    t = (text or "").strip()
+    m = re.fullmatch(r"(\d+):(\d{2})(?::(\d{2}))?", t)
+    if m:
+        a, b, c = int(m.group(1)), int(m.group(2)), m.group(3)
+        return a * 3600 + b * 60 + int(c) if c else a * 60 + b
+    m = re.search(r"-?\d+(?:\.\d+)?", t)
+    return float(m.group(0)) if m else None
+
+
+def chart_fractions(screen: Screen) -> dict[int, float]:
+    """Each labelled chart element's bar length, relative to the screen's largest chart value
+    (two finish times read as two bars of comparable length)."""
+    vals = {i: _value(e.content) for i, e in enumerate(screen.elements)
+            if e.kind == K.CHART and e.label and e.content}
+    vals = {i: v for i, v in vals.items() if v is not None and v > 0}
+    top = max(vals.values(), default=0)
+    return {i: v / top for i, v in vals.items()} if top else {}
+
+
+def screen_nodes(screen: Screen, box: Box, theme: Theme, *, full: bool = False) -> Group:
+    """Lay out a screen's elements top to bottom, shrinking type until they fit.
+    `full`: square corners, no rounding (a composite fills the drawn screen's own shape)."""
     g = Group(label=f"screen-{screen.id}")
-    radius = min(box.w, box.h) * 0.16
+    bars = chart_fractions(screen)
+    radius = 0.0 if full else min(box.w, box.h) * 0.16
     g.add(Rect(box.x, box.y, box.w, box.h, Paint(theme.device_bg), rx=radius))
 
     pad = min(box.w, box.h) * 0.09
@@ -90,10 +113,13 @@ def screen_nodes(screen: Screen, box: Box, theme: Theme) -> Group:
             groups[-1].append(el)
         else:
             groups.append([el])
-    for scale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35):
+    # a composite fills a painted screen: start from larger type (read at page size)
+    scales = (1.7, 1.5, 1.3, 1.15) if full else ()
+    for scale in (*scales, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35):
         # Device type scales with the screen, but never below legibility.
         font = base.scaled(max(scale * inner.h / 300, 12 / base.size))
-        rows = [_button_row(g, inner, font, theme) if len(g) > 1 else _row(g[0], inner, font, theme)
+        rows = [_button_row(g, inner, font, theme) if len(g) > 1 else
+                _row(g[0], inner, font, theme, bars.get(screen.elements.index(g[0])))
                 for g in groups]
         gap = font.size * 0.45
         total = sum(r.height for r in rows) + gap * max(0, len(rows) - 1)
@@ -135,11 +161,33 @@ def _button_row(els: list[ScreenElement], box: Box, font: tx.Font, theme: Theme)
     return _Row(h, row)
 
 
-def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme) -> _Row:
+def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme,
+         bar: float | None = None) -> _Row:
     fg, accent, alert = theme.device_text, theme.device_accent, theme.device_alert
     cx = box.x + box.w / 2
     label = " ".join(filter(None, [el.label, el.content])) or el.kind
     color = alert if el.emphasis else fg
+    if el.kind == K.TEXT and el.tone in TONES:
+        color = TONES[el.tone]
+
+    if el.kind == K.CHART and bar is not None:  # a labelled bar: label left, value right
+        f = font.scaled(0.9)
+        vb = tx.block(el.content or "", f.scaled(1.1), box.w * 0.36)
+        lb = tx.block(el.label or "", f, box.w - vb.width - f.size * 0.6)
+        top_h = max(lb.height, vb.height)
+        bar_h = font.size * 0.8
+        fill = TONES.get(str(el.tone)) or (alert if el.emphasis else
+                                           accent if str(el.tone) == "accent" else fg)
+
+        def hbar(y: float) -> list[Node]:
+            by = y + top_h + font.size * 0.15
+            return [lb.place(box.x, y + (top_h - lb.height), fg, align="left"),
+                    vb.place(box.x + box.w - vb.width, y + (top_h - vb.height), fg,
+                             align="left"),
+                    Rect(box.x, by, box.w, bar_h, Paint("#ffffff22", fg, 1.5), rx=bar_h / 2),
+                    Rect(box.x, by, max(bar_h, box.w * bar), bar_h, Paint(fill),
+                         rx=bar_h / 2)]
+        return _Row(top_h + font.size * 0.15 + bar_h, hbar)
 
     if el.kind == K.HEADLINE:
         b = tx.block(label, font.scaled(1.35), box.w)
@@ -223,3 +271,73 @@ def _row(el: ScreenElement, box: Box, font: tx.Font, theme: Theme) -> _Row:
     # TEXT and anything else
     b = tx.block(label, font, box.w)
     return _Row(b.height, lambda y: [b.place(cx, y, color)])
+
+
+# --- Phase 4: composite screens -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Plate:
+    """A device drawn flat for a composite insert's image 1 (panel px): the model paints
+    around it, keeping the glass blank for the code-drawn screen."""
+
+    kind: str  # watch | phone | screen
+    body: Box
+    body_r: float
+    glass: Box
+    glass_r: float
+    strap: Box | None = None
+
+
+def plate(device: str, area: Box, panel_h: float) -> Plate:
+    """The same shapes `device_frame` draws, as boxes (a watch's strap runs the panel's
+    height: the wrist goes through it)."""
+    d = device.lower()
+    if "watch" in d:
+        s = min(area.w, area.h) * 0.82
+        x, y = area.x + (area.w - s) / 2, area.y + (area.h - s) / 2
+        strap_w = s * 0.56
+        inset = s * 0.08
+        g = Box(x + inset, y + inset, s - 2 * inset, s - 2 * inset)
+        return Plate("watch", Box(x, y, s, s), s * 0.24, g, min(g.w, g.h) * 0.16,
+                     Box(x + (s - strap_w) / 2, 0, strap_w, panel_h))
+    if "phone" in d:
+        h = min(area.h * 0.94, area.w * 0.94 / 0.5)
+        w = h * 0.5
+        x, y = area.x + (area.w - w) / 2, area.y + (area.h - h) / 2
+        inset = w * 0.06
+        g = Box(x + inset, y + inset * 1.6, w - 2 * inset, h - inset * 3.2)
+        return Plate("phone", Box(x, y, w, h), w * 0.14, g, min(g.w, g.h) * 0.06)
+    w = min(area.w * 0.92, area.h * 0.92 * 1.5)
+    h = w / 1.5
+    x, y = area.x + (area.w - w) / 2, area.y + (area.h - h) / 2
+    inset = w * 0.04
+    g = Box(x + inset, y + inset, w - 2 * inset, h - 2 * inset)
+    return Plate("screen", Box(x, y, w, h), w * 0.06, g, min(g.w, g.h) * 0.04)
+
+
+def screen_image(screen: Screen, w: int, h: int, theme: Theme, reference=None):
+    """The screen as a raster of exactly w×h px: code-drawn from its elements, or the
+    author's reference image (D4: copied exactly, scaled to fit, never redrawn)."""
+    from PIL import Image
+    if reference is not None:
+        ref = Image.open(reference).convert("RGB")
+        k = min(w / ref.width, h / ref.height)
+        im = Image.new("RGB", (w, h), ref.getpixel((0, 0)))
+        r = ref.resize((max(1, round(ref.width * k)), max(1, round(ref.height * k))),
+                       Image.LANCZOS)
+        im.paste(r, ((w - r.width) // 2, (h - r.height) // 2))
+        return im
+    import io
+
+    import resvg_py
+
+    from .backends.svg import FontMode, SvgWriter
+    from .scene import Scene, ScenePage
+    page = ScenePage(f"screen-{screen.id}", w, h, theme.device_bg,
+                     Group([screen_nodes(screen, Box(0, 0, w, h), theme, full=True)]))
+    face = theme.font(TextRole.DEVICE).face
+    svg = SvgWriter(FontMode.OUTLINE).write(page, Scene([page], [face]))
+    png = resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True,
+                                font_files=[str(face.path)])
+    return Image.open(io.BytesIO(bytes(png))).convert("RGB")

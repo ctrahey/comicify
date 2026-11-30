@@ -12,6 +12,7 @@ from ..project import Project
 from ..store import Store
 from .backends import BACKENDS, FontMode
 from .appendix import appendix_pages
+from .dossier import dossier_pages
 from .colophon import colophon_page, gather
 from .compose import Composer, Fidelity
 
@@ -52,7 +53,9 @@ def render(project: Project, look: str, backends: list[str], font_mode: FontMode
                               ("art", store.art().name)])
         scene.pages.append(colophon_page(data, composer.theme, composer.width, composer.height,
                                          page_id="colophon"))
-    if appendix:
+    if appendix:  # the cast's dossiers first, then the source listings
+        scene.pages += dossier_pages(project, look, composer.width, composer.height,
+                                     paper="#ffffff")
         scene.pages += appendix_pages(project, look, composer.width, composer.height,
                                       paper="#ffffff")
         mono = {p.face for page in scene.pages for p in page.walk() if hasattr(p, "face")}

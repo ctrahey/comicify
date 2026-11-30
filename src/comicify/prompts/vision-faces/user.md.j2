@@ -1,0 +1,20 @@
+Characters who may appear:
+{% for c in cast %}
+- {{ c.id }}: {{ c.description }}
+{% endfor %}
+{% if not cast %}
+- (none)
+{% endif %}
+{% if devices %}
+
+Also locate each of these devices if visible, as kind `device` with `who` set to its
+id, boxed tightly:
+{% for d in devices %}
+- {{ d.id }}: {{ d.description }}
+{% endfor %}
+{% endif %}
+{% if second_look %}
+
+Look again carefully: a previous answer placed {{ second_look | join(", ") }} far from
+where the panel was planned. Report where each character's face really is.
+{% endif %}

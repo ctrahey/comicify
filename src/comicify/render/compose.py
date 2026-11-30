@@ -188,7 +188,11 @@ class Composer:
         staged: dict[str, Staged] = {}
         anchors: dict[str, Point] = {}
 
-        art.add(*self._art(panel, plan, box, staged, anchors))
+        lettered = self._lettered(panel)
+        if lettered is not None and lettered[3] == "clay":
+            art.add(Asset(f"panel-{panel.id}-clay", lettered[4], box.x, box.y, box.w, box.h))
+        else:
+            art.add(*self._art(panel, plan, box, staged, anchors))
 
         if panel.angle == Angle.DUTCH and panel.tilt_deg:
             t = math.radians(abs(panel.tilt_deg))
@@ -204,9 +208,14 @@ class Composer:
                  if self.fidelity == Fidelity.THUMBNAILS else [])
 
         inside = Layers()
+        if lettered is not None:  # layout-first lettering (generative looks, Phase 3)
+            from .dialogue import draw_letters, to_page
+            letters, w, h = lettered[:3]
+            draw_letters(to_page(letters, box, w, h), panel, th, self.letterer, box.w / w,
+                         inside)
         boxes = [lp.box for lp in plan.letters]
         caption_floor = None  # bottom of the last caption drawn, in page px
-        for lp in plan.letters:
+        for lp in ([] if lettered is not None else plan.letters):
             if lp.text >= len(panel.text):
                 continue  # composition out of date with the shot list; skip gracefully
             el = panel.text[lp.text]
@@ -247,6 +256,30 @@ class Composer:
         border = th.panel_border(self.scale)
         frame = [Rect(box.x, box.y, box.w, box.h, border, rx=radius)] if border else []
         return Group([content, *frame], label=f"panel-{panel.id}-frame")
+
+    def _lettered(self, panel: Panel):
+        """Layout-first letters for a generative look's panel: (letters, w, h, source, clay).
+        Finished art → the post-art check's final letters; otherwise the 3D blocking's
+        lettered layout over the clay (thumbnails, or a panel not drawn yet). None for
+        panels without a lettered layout (other methods, proofs' unblocked panels)."""
+        from .. import yamlio
+        from ..models.lettering import PanelCheck, PanelLayout
+        try:
+            generative = self.look_store.art().method == "generative"
+        except FileNotFoundError:
+            return None
+        if not generative:
+            return None
+        if self.fidelity == Fidelity.FINAL:
+            chk = self.look_store.panel_check_path(panel.id)
+            if chk.exists() and self._panel_art_path(panel).exists():
+                c = yamlio.read_model(chk, PanelCheck)
+                return c.letters, c.width, c.height, "art", None
+        d = self.store.blocking_dir(panel.id)
+        if (d / "layout.yaml").exists() and (d / "clay.png").exists():
+            lay = yamlio.read_model(d / "layout.yaml", PanelLayout)
+            return lay.letters, lay.width, lay.height, "clay", d / "clay.png"
+        return None
 
     def _pull_inside(self, lbox: Box, box: Box) -> tuple[Box, bool]:
         """A frame break that would land on a neighboring panel moves back inside its own."""
@@ -291,10 +324,38 @@ class Composer:
     def _panel_art_path(self, panel: Panel) -> Path:
         if self.fidelity != Fidelity.FINAL:
             return Path("/nonexistent")
+        if self.theme.art.method == "generative":
+            from ..pipeline.generative import panel_art_ext
+            return self.look_store.panel_raster_path(panel.id, panel_art_ext(self.theme.art))
         return self.look_store.panel_art_path(panel.id)
+
+    def _raster_art(self, panel: Panel, path: Path, box: Box, staged: dict[str, Staged],
+                    anchors: dict[str, Point]) -> list[Node]:
+        """Generative art: the painted panel, with tails aimed at the 3D blocking's heads
+        (the art was painted over that camera; Phase 3 re-aims them at the faces as drawn)."""
+        from .. import yamlio
+        from ..blocking import Blocking
+        fig_path = self.store.blocking_dir(panel.id) / "figures.yaml"
+        if fig_path.exists():
+            blocking = yamlio.read_model(fig_path, Blocking)
+            for f in blocking.figures:
+                if f.head is None or not f.in_frame:
+                    continue
+                hx = min(max(f.head.x, 0.02), 0.98)
+                hy = min(max(f.head.y, 0.02), 0.98)
+                head = Point(box.x + hx * box.w, box.y + hy * box.h)
+                hand = Point(box.x + f.hand.x * box.w, box.y + f.hand.y * box.h) \
+                    if f.hand else head
+                staged[f.character] = Staged(head=head, hand=hand)
+        for pp in panel.props:
+            if pp.held_by in staged:
+                anchors[pp.prop] = staged[pp.held_by].hand
+        return [Asset(f"panel-{panel.id}", path, box.x, box.y, box.w, box.h)]
 
     def _panel_art(self, panel: Panel, path: Path, box: Box, staged: dict[str, Staged],
                    anchors: dict[str, Point]) -> list[Node]:
+        if path.suffix.lower() != ".svg":
+            return self._raster_art(panel, path, box, staged, anchors)
         doc = path.read_text("utf-8")
         vb = svg.view_box(doc)
         sx, sy = box.w / vb[0], box.h / vb[1]

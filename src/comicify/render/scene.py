@@ -53,7 +53,8 @@ class PathNode:
 
 @dataclass
 class Asset:
-    """A frozen SVG asset placed into a box (its viewBox is scaled to fit)."""
+    """A frozen asset placed into a box: SVG (its viewBox is scaled to fit) or raster
+    (png/jpg, embedded and cropped to fill the box)."""
 
     ref: str  # unique symbol id within a page
     source: Path

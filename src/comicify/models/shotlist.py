@@ -59,6 +59,11 @@ class Facing(StrEnum):
     AWAY = "away"
 
 
+class Visibility(StrEnum):
+    FULL = "full"
+    PARTIAL = "partial"  # only part of them is in frame (a shoulder, a hand, an ear)
+
+
 class Placement(Model):
     """Normalized position within the panel: (0,0) top-left, (1,1) bottom-right."""
 
@@ -78,6 +83,10 @@ class CharacterInPanel(Model):
     facing: Facing = Facing.VIEWER
     placement: Placement
     action: str | None = Field(default=None, description="What they're doing, for the record.")
+    visible: Visibility = Field(
+        default=Visibility.FULL,
+        description="'partial' when only part of them is in frame (a shoulder, a hand); they "
+                    "are still drawn from their reference sheet.")
 
 
 class PropInPanel(Model):
@@ -102,6 +111,9 @@ class TextElement(Model):
     text: str
     speaker: Slug | None = Field(
         default=None, description="Character or prop id; for sfx, what makes the sound.")
+    via: Slug | None = Field(
+        default=None, description="A device (prop id) carrying this speaker's voice: a caller "
+                                  "on a phone, an assistant in an earpiece.")
     order: int = Field(default=0, description="Reading order within the panel.")
     emphasis: list[str] = Field(
         default_factory=list, description="Words to stress (lettered bold), copied exactly.")

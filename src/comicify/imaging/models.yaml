@@ -1,0 +1,54 @@
+# Image and video models, referenced by name (an art pack says `model: seedream-5-flash-edit`).
+#
+#   endpoint     provider endpoint id (fal queue)
+#   kind         image | video  (what one output is; priced per output)
+#   price_usd    estimated price per output, from the creativity spike's ledger and fal's
+#                llms.txt pages (creativity-spike/research/02-fal-models.md); an estimate
+#                for the usage ledger, not a bill
+#   image_field  the argument that takes input images: a `*_urls` list or a single `*_url`
+#                (omitted for text-to-image)
+#   max_images   how many input images the endpoint accepts
+#   output_key   where the response lists its media (default: images)
+#   ext          the file type pipeline assets are stored as (default .png); outputs in
+#                another format are converted losslessly where possible
+#
+# Hosted models change under the same endpoint; provenance sidecars record what ran.
+models:
+  seedream-5-flash-edit:          # D2: default finals model
+    endpoint: bytedance/seedream/v5/flash/edit
+    kind: image
+    price_usd: 0.027
+    image_field: image_urls
+    max_images: 10
+    ext: .jpg                     # returns JPEG at its own size near the requested one
+  seedream-5-flash:
+    endpoint: bytedance/seedream/v5/flash/text-to-image
+    kind: image
+    price_usd: 0.027
+  flux-klein:                     # character sheets; $0.009 @1K, $0.011 @1.5K (spike: 16:9)
+    endpoint: blackforestlabs/flux-3/klein/text-to-image
+    kind: image
+    price_usd: 0.011
+  flux-klein-edit:
+    endpoint: blackforestlabs/flux-3/klein/edit-image
+    kind: image
+    price_usd: 0.009
+    image_field: image_urls
+    max_images: 10
+  nano-banana:
+    endpoint: fal-ai/nano-banana
+    kind: image
+    price_usd: 0.0398
+  nano-banana-edit:               # D2 alternative: has a seed, +50% cost
+    endpoint: fal-ai/nano-banana/edit
+    kind: image
+    price_usd: 0.0398
+    image_field: image_urls
+    max_images: 10
+  wan-2.2-i2v-turbo:              # Phase 7 (motion); $0.05 per clip @480p
+    endpoint: fal-ai/wan/v2.2-a14b/image-to-video/turbo
+    kind: video
+    price_usd: 0.05
+    image_field: image_url
+    max_images: 1
+    output_key: video

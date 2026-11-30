@@ -1,0 +1,86 @@
+schema_version: 1
+id: ink-flat
+name: Ink & Flat Color
+summary: 'Clean, confident ink line art with flat colors and simple, notional backgrounds; casual
+  and friendly. Finished panels are painted by an image model from 3D blocking and character model
+  sheets.'
+sources:
+  - creativity-spike/research (E7, E15-E17)
+prompts: []
+method: generative
+abstraction: cartoon
+line:
+  weight_px: 4.0
+  uniform: true
+  color: '#1b1b1f'
+color:
+  flat: true
+  anchors: []
+  guidance: Bright but not saturated; one darker tone per fill for shadow.
+shading: One flat shadow tone per shape; no texture.
+lettering:
+  dialogue:
+    family: Comic Neue
+    weight: 700
+    size: 30.0
+    uppercase: false
+  caption:
+    family: Comic Neue
+    weight: 700
+    size: 26.0
+    uppercase: false
+  sfx:
+    family: Bangers
+    weight: 400
+    size: 64.0
+    uppercase: false
+  title:
+    family: Bangers
+    weight: 400
+    size: 64.0
+    uppercase: false
+  device:
+    family: Work Sans
+    weight: 700
+    size: 26.0
+    uppercase: false
+  balloon: ellipse
+  balloon_fill: '#ffffff'
+  caption_fill: '#fff4c2'
+  stroke_px: 3.0
+  tail: wedge
+  caption_style: box
+  padding_em: 0.6
+  emphasis_weight: 700
+  sfx_style:
+    fill: accent
+    outline: '#1b1b1f'
+    outline_px: 4.0
+    halo: '#ffffff'
+    halo_px: 10.0
+    shadow_px: 0.0
+    max_rotation_deg: 12.0
+    scale: 1.0
+panel:
+  border_px: 4.0
+  corner_radius_px: 0.0
+  paper: '#fbf7f0'
+  ink: '#1b1b1f'
+effects: []
+svg_notes: ''
+generative:
+  preamble: Comic book panel, clean confident ink line art with flat colors
+  background_tone: pale warm
+  backgrounds:  # by shot size: less detail the tighter the shot; {set} always named
+    establishing: '{set} in full: every landmark in place, drawn with confident ink lines and
+      muted flat color'
+    wide: '{set}, drawn simply with a few confident ink lines and muted flat color; details
+      suggested, not rendered'
+    medium: '{set}, simplified to a few loose strokes and one flat muted color'
+    over-the-shoulder: '{set}, simplified to a few loose strokes and one flat muted color'
+    close-up: '{set}, suggested only by a flat {tone} wash and one or two loose strokes'
+    extreme-close-up: 'a plain flat {tone} wash'
+    insert: 'a plain flat {tone} wash'
+  panel_model: seedream-5-flash-edit
+  sheet_model: flux-klein
+  seed: 5

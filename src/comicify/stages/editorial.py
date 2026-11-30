@@ -78,6 +78,73 @@ def lint(store: Store) -> list[EditorialNote]:
                 priority=Priority.MEDIUM, targets=[p.id], source="lint",
                 problem="This panel carries too many words for one moment.",
                 proposal="Split it into two panels, or cut the line that restates the picture."))
+    notes += expression_runs(panels)
+    notes += screen_lints(store)
+    return notes
+
+
+def screen_lints(store: Store) -> list[EditorialNote]:
+    """Phase 4: a screen named in a description must be its prop's screen (this one also
+    blocks a paid render: `product_ui.preflight`), and a beat that demonstrates a feature
+    shows that feature's screen."""
+    from ..models import Props, SubjectProduct
+    from ..product_ui import feature_findings, screen_findings
+    if not (store.path(SubjectProduct).exists() and store.path(Props).exists()):
+        return []
+    panels, product = store.shotlist().panels, store.product()
+    found = screen_findings(panels, product, store.props()) + feature_findings(
+        store.story(), panels, product)
+    out, seen = [], set()
+    for f in found:
+        nid = f.id if f.id not in seen else f"{f.id}-{len(seen)}"
+        seen.add(nid)
+        out.append(EditorialNote(
+            id=nid, principle=Principle.COHERENCE if f.blocking else Principle.SHOW_DONT_TELL,
+            kind=EditKind.REWRITE if f.blocking else EditKind.ADD_INSERT,
+            priority=Priority.HIGH, targets=f.targets, source="lint",
+            problem=f.problem + (" (This blocks rendering until fixed.)" if f.blocking else ""),
+            proposal=f.proposal))
+    return out
+
+
+EXPRESSION_RUN = 3  # this many visible appearances in a row with one expression is flagged
+
+
+def expression_runs(panels) -> list[EditorialNote]:
+    """A character wearing the same expression panel after panel reads flat (Phase 2). Slugs
+    that spell out the same face count as one (`shocked`, `startled`); a lasting state
+    (asleep) and panels that show only part of the character don't count."""
+    from ..compiler import expression_entry
+    notes: list[EditorialNote] = []
+    runs: dict[str, list[tuple[str, str]]] = {}
+
+    def close(cid: str) -> None:
+        run = runs.pop(cid, [])
+        if len(run) >= EXPRESSION_RUN:
+            ids = [pid for pid, _ in run]
+            notes.append(EditorialNote(
+                id=f"expression-{cid}-{ids[0]}", principle=Principle.STAGING,
+                kind=EditKind.RESTAGE, priority=Priority.LOW, targets=ids, source="lint",
+                problem=f"{cid} wears the same '{run[0][1]}' expression in {len(run)} panels "
+                        f"in a row ({', '.join(ids)}), so the acting reads flat.",
+                proposal="Vary the expression across these panels to show the character's "
+                         "reaction changing as the beat moves on."))
+
+    for p in panels:  # runs follow a character's own appearances (absences don't break them)
+        for c in p.characters:
+            if c.visible == "partial":
+                continue
+            hit = expression_entry(c.expression)
+            key = hit[0] if hit else (c.expression or "").strip().lower()
+            if hit and hit[1].get("state"):
+                close(c.character)
+                continue
+            run = runs.get(c.character)
+            if run and run[-1][1] != key:
+                close(c.character)
+            runs.setdefault(c.character, []).append((p.id, key))
+    for cid in list(runs):
+        close(cid)
     return notes
 
 

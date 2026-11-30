@@ -308,6 +308,41 @@ Effect = Annotated[Halftone | Grain | Misregister | Monochrome | Posterize | Wob
 class ArtMethod(StrEnum):
     PER_PANEL = "per-panel"  # the model draws each whole panel from its guide
     COMPOSITE = "composite"  # pose drawings pasted onto backdrops (cheaper, stiffer)
+    GENERATIVE = "generative"  # an image model repaints the 3D blocking with character sheets
+
+
+DEFAULT_BACKGROUNDS = {
+    "establishing": "{set} in full: every landmark in place, drawn with confident ink lines and "
+                    "muted flat color",
+    "wide": "{set}, drawn simply with a few confident ink lines and muted flat color; details "
+            "suggested, not rendered",
+    "medium": "{set}, simplified to a few loose strokes and one flat muted color",
+    "over-the-shoulder": "{set}, simplified to a few loose strokes and one flat muted color",
+    "close-up": "{set}, suggested only by a flat {tone} wash and one or two loose strokes",
+    "extreme-close-up": "a plain flat {tone} wash",
+    "insert": "a plain flat {tone} wash",
+}
+
+
+class GenerativeArt(Model):
+    """How an image model draws this look (method: generative). Models are named in
+    `imaging/models.yaml`; the words go into the compiled prompts."""
+
+    preamble: str = Field(default="", description="The style phrase that opens every prompt, "
+                          "e.g. 'comic book panel, clean confident ink line art with flat "
+                          "colors'. Empty: derived from the pack's name and summary.")
+    background_tone: str = Field(default="pale warm",
+                                 description="Flat background color for tight shots.")
+    backgrounds: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_BACKGROUNDS),
+        description="How much background each shot size gets, keyed by shot (establishing, "
+                    "wide, medium, over-the-shoulder, close-up, extreme-close-up, insert); "
+                    "`{set}` is the set's name, `{tone}` the background tone. Name the set "
+                    "wherever there is any background (E15: an unnamed setting turned park "
+                    "scenes into offices).")
+    panel_model: str = "seedream-5-flash-edit"
+    sheet_model: str = "flux-klein"
+    seed: int = 5
 
 
 class ArtPack(Pack):
@@ -322,6 +357,14 @@ class ArtPack(Pack):
     panel: PanelStyle = Field(default_factory=PanelStyle)
     effects: list[Effect] = Field(default_factory=list)
     svg_notes: str = Field(default="", description="How to approximate this style in SVG.")
+    generative: GenerativeArt = Field(default_factory=GenerativeArt)
+
+    def image_preamble(self) -> str:
+        """The look's opening style phrase for image prompts."""
+        if self.generative.preamble:
+            return self.generative.preamble.strip().rstrip(".")
+        summary = self.summary.strip().split(". ")[0].rstrip(".")
+        return f"{self.name} comic panel: {summary}"
 
 
 # --- the comic's direction (an intermediate) -------------------------------------------

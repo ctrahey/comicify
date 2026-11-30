@@ -1,0 +1,44 @@
+Characters expected in this panel, each exactly once:
+{% for c in cast %}
+- {{ c.id }}: {{ c.description }}
+{% endfor %}
+{% if not cast %}
+- (none)
+{% endif %}
+{% if lines %}
+
+Who says each line (a device voice's tail points at the device, or at a small round
+device badge beside its balloon). A thin band joining two balloons of one speaker is
+a connector, not a tail: judge only the pointed tails, and a tail that ends close to
+its speaker counts as pointing at them. A speaker heard from outside the panel has a
+tail running off the panel's edge.
+{% for l in lines %}
+- "{{ l.words }}" is said by {{ l.who }}
+{% endfor %}
+{% endif %}
+{% if groups %}
+
+Linked groups: these balloons are joined by connector bands and share ONE tail between
+them (the tail may leave from any balloon of the group; the others correctly have none):
+{% for g in groups %}
+- {% for t in g %}"{{ t }}"{% if not loop.last %} + {% endif %}{% endfor %}
+
+{% endfor %}
+{% endif %}
+{% if screen is defined and screen %}
+
+{% if screen.words %}
+Screen: the {{ screen.device }} in this panel should show an app interface with the words
+{{ screen.words | join("; ") }}.
+{% else %}
+Screen: the {{ screen.device }} in this panel shows an app interface.
+{% endif %}
+The panel as described: {{ screen.panel }}
+{% for n in screen.notes %}
+Author's note about this screen, for your understanding only; it is not interface text and
+should not be written on the screen: "{{ n }}"
+{% endfor %}
+Read the screen and copy every word group on it exactly as drawn, letter for letter: do
+not correct spelling, do not fill in words you expect but can't read, and list a repeated
+line twice. Report anything that is not plausible interface text for this screen.
+{% endif %}

@@ -1,0 +1,49 @@
+{#
+  Panel-render prompt (image model, not an LLM). Filled by comicify.compiler from
+  the shot list, composition, blocking and art pack: every phrase traces to a field.
+  Rules from the creativity spike (research/06-staging.md, prompt v2):
+  - unlettered: never say "balloon" (models draw empty ones); describe the quiet area instead
+  - lettered (Phase 3, E13/E14): image 1 carries our letters at 88%; the model composes
+    around them, and a removal edit takes its copies out afterwards
+  - the clay's gray shapes are placeholders; placeholder furniture is named only
+    when the blocking has boxes
+  - always name the set; an explicit cast count; tight shots are "from the chest up"
+  - a group's stated size (Phase 1: "five onlookers" came back ~12)
+  - every expression spelled out as a face (prompts/panel-render/expressions.yaml)
+  - paint to the image's edges: the model otherwise draws its own white margin and border
+    (Phase 1/3: p3, p8, p9); a deterministic trim catches what still slips through
+  - no text or lettering: ours is drawn on top
+  - a product screen (Phase 4, product_ui): only its on-screen words with their roles, never
+    the screen's purpose or notes; a composite insert's screen is a flat key-magenta area the
+    model keeps blank, and code fills it with the exact screen
+  The compiler collapses whitespace, so line breaks here are for reading only.
+#}
+{% if lettered %}
+Image 1 is a lettered comic layout: gray 3D blocking with the final speech balloons, captions
+and sound effects already in place. Keep every balloon, caption and sound effect exactly where
+it is, the same size and shape, with its text unchanged; compose the characters around them so
+no head or face is behind a balloon. Keep its camera, framing, perspective, figure positions,
+poses and scale, and repaint it as a finished comic panel: {{ style }}. The artwork is full
+bleed: paint all the way to every edge of the image, with no white margin, no drawn panel
+border and no frame. Its gray shapes are placeholders, not objects to draw.
+{% else %}
+Image 1 is a gray 3D blocking render. Keep its camera, framing, perspective, figure positions,
+poses and scale, and repaint it as a finished comic panel: {{ style }}. The artwork is full
+bleed: paint all the way to every edge of the image, with no white margin, no drawn panel
+border and no frame. Its gray shapes are placeholders, not objects to draw.
+{% endif %}
+{{ shot }}. Setting: {{ set_name }}. {{ description }}
+{% if foreground %}In the foreground, nearest the camera and partly cropped by the frame edge: {{ foreground }}. {% endif %}
+{% for f in figures %}{{ f }}. {% endfor %}
+{{ count }}
+{% if figures %}Match each character's face, body, costume and colors to their reference sheet. {% endif %}
+{% if props %}{{ props }}. {% endif %}
+{% if screens %}{{ screens }} {% endif %}
+{% if placeholders %}The gray boxes in image 1 are only placeholders for {{ placeholders }} from {{ set_name }}, never cubes. {% endif %}
+Background: {{ background }}. Light: {{ light }}.
+{% if lettered %}
+Add no other lettering, balloons or sound effects{% if screen_mode == "composite" %}; the screen stays blank magenta{% elif screen_mode %}; the screen shows only its listed words{% elif screens %}; screens show only small interface marks{% endif %}.
+{% else %}
+{% if headroom %}{{ headroom }} {% endif %}
+No text or lettering anywhere{% if screen_mode == "composite" %}; the screen stays blank magenta{% elif screen_mode %} except the screen's listed words{% elif screens %} except small interface marks on screens{% endif %}.
+{% endif %}

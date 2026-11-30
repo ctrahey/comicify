@@ -48,3 +48,9 @@ ANTHROPIC_API_KEY = "~/path/to/key.txt"
 [llm]
 model = "anthropic:claude-opus-5-5"
 ```
+
+Generative looks (art pack `method: generative`, e.g. `ink-flat`) stage each panel as a 3D
+clay render and have an image model paint it from that clay plus per-character model sheets
+(fal.ai). Add the key to the same user config, `FAL_KEY = "~/.config/comicify/fal-key"` under
+`[env_files]`, then `uv run comicify proof` paints a few representative panels; image spend
+shows in `comicify status`.

@@ -84,5 +84,5 @@ effects:
     radius_px: 5.0
     strength: 0.9
 svg_notes: Draw with strokes and translucent fills on a dark field; trails as dashed or gradient 
-  paths; portals for external systems (email, Sage, phone) as glowing rings or doorways with simple 
+  paths; portals for external systems (email, accounting software, phone) as glowing rings or doorways with simple 
   icons; keep a consistent grid floor.

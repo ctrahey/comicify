@@ -24,6 +24,7 @@ from .models import (
     CinematographyPack,
     Comic,
     Composition,
+    Dialogue,
     Direction,
     NarrativePack,
     Props,
@@ -93,6 +94,9 @@ class Store:
     def composition(self) -> Composition:
         return self.load(Composition)
 
+    def dialogue(self) -> Dialogue:
+        return self.load(Dialogue)
+
     def character(self, id: str) -> Character:
         return self.load(Character, id)
 
@@ -154,6 +158,31 @@ class Store:
 
     def panel_art_path(self, panel_id: str) -> Path:
         return self.look_assets / "panels" / f"{panel_id}.svg"
+
+    def character_sheet_path(self, id: str) -> Path:
+        """Generative looks: the character's model sheet (frozen, per look)."""
+        return self.look_assets / "characters" / id / "sheet.png"
+
+    def panel_request_path(self, panel_id: str) -> Path:
+        """Generative looks: the compiled image request for a panel (prompt, args, inputs)."""
+        return self.look_assets / "panels" / f"{panel_id}.request.yaml"
+
+    def panel_raster_path(self, panel_id: str, ext: str = ".jpg") -> Path:
+        """Generative looks: the panel's finished raster art."""
+        return self.look_assets / "panels" / f"{panel_id}{ext}"
+
+    def panel_check_path(self, panel_id: str) -> Path:
+        """Generative looks: the panel's render attempts, checks and final letters."""
+        return self.look_assets / "panels" / f"{panel_id}.check.yaml"
+
+    def panel_take_path(self, panel_id: str, n: int, raw: bool = False) -> Path:
+        """Generative looks: one render attempt (`raw`: before the lettering was removed).
+        No suffix: the imaging layer adds the output's (so no dots in the stem)."""
+        return self.look_assets / "panels" / "takes" / f"{panel_id}-{n}{'-raw' if raw else ''}"
+
+    def blocking_dir(self, panel_id: str) -> Path:
+        """3D blocking for a panel (look-independent): clay.png, depth.png, figures.yaml."""
+        return self.project.assets_dir / "blocking" / panel_id
 
     def guide_path(self, panel_id: str) -> Path:
         """Per-panel composition guide (look-independent)."""

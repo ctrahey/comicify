@@ -5,3 +5,12 @@ __pycache__/
 .comicify/cache/
 .DS_Store
 example-*
+
+# creativity spike: the comic under test and everything generated from it live in
+# an outside workspace (see creativity-spike/paths.py); never commit them here
+creativity-spike/input/
+creativity-spike/out/
+creativity-spike/report/
+creativity-spike/.cache/
+creativity-spike/ledger.jsonl
+.claude/worktrees/

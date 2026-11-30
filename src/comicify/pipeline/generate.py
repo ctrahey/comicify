@@ -207,6 +207,8 @@ def check_shotlist(ctx: Context, item: Item, sl: ShotList) -> list[str]:
         for t in panel.text:
             if t.speaker and t.speaker not in cast and t.speaker not in props:
                 problems.append(f"{where}: unknown speaker {t.speaker!r}")
+            if t.via and t.via not in props:
+                problems.append(f"{where}: `via` must be a prop id (the device), not {t.via!r}")
             words = len(t.text.split())
             if t.kind in SPEECH_KINDS and words > cine.lettering.max_words_per_balloon:
                 problems.append(
@@ -316,6 +318,11 @@ def _character_vocab(ctx: Context) -> str:
     return yamlio.dumps(out)
 
 
+def _pose_library() -> str:
+    from ..blocking import vocabulary
+    return yamlio.dumps(vocabulary())
+
+
 def _sets_summary(ctx: Context) -> str:
     return yamlio.dumps([ctx.store.set(s).model_dump(mode="json", include={"id", "name",
                                                                            "description"})
@@ -331,6 +338,7 @@ SHOTLIST = LLMStage(
     context=lambda ctx, _: {**texts(ctx, Brief, SubjectProduct, Story, Cast, Props),
                             **editorial_context(ctx),
                             "characters": _character_vocab(ctx), "sets": _sets_summary(ctx),
+                            "poses": _pose_library(),
                             "cinematography": ctx.store.text(CinematographyPack),
                             "guidance": guidance(ctx, "shotlist", NarrativePack,
                                                  CinematographyPack),

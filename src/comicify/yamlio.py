@@ -27,22 +27,26 @@ def _yaml() -> YAML:
     return y
 
 
-def _blockify(value: Any) -> Any:
-    """Use literal block style for multi-line strings."""
+def _blockify(value: Any, exact: bool = False) -> Any:
+    """Use literal block style for multi-line strings.
+
+    By default a trailing newline is added (plain `|` blocks); `exact` keeps every
+    string byte-for-byte (`|-` when there is none), for records like provenance.
+    """
     if isinstance(value, dict):
-        return {k: _blockify(v) for k, v in value.items()}
+        return {k: _blockify(v, exact) for k, v in value.items()}
     if isinstance(value, list):
-        return [_blockify(v) for v in value]
+        return [_blockify(v, exact) for v in value]
     if isinstance(value, str) and "\n" in value:
-        return LiteralScalarString(value if value.endswith("\n") else value + "\n")
+        return LiteralScalarString(value if exact or value.endswith("\n") else value + "\n")
     return value
 
 
-def dumps(data: BaseModel | dict | list) -> str:
+def dumps(data: BaseModel | dict | list, *, exact: bool = False) -> str:
     if isinstance(data, BaseModel):
         data = data.model_dump(mode="json", exclude_none=True)
     buf = io.StringIO()
-    _yaml().dump(_blockify(data), buf)
+    _yaml().dump(_blockify(data, exact), buf)
     return buf.getvalue()
 
 

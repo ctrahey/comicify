@@ -53,11 +53,18 @@ example-A-tortoise-hare/
     shotlist.yaml              # panels: full content minus page layout
     comic.yaml                 # pages, grids, panel placement, reading flow
     composition.yaml           # per panel: camera, figures, every letter's box/tail/break
+    dialogue.yaml              # derived: conversations, turns, links, speaker sides
     direction.yaml             # chosen narrative / cinematography / art (+ why)
     packs/                     # vendored narrative + cinematography packs
     looks/<art>/art.yaml       # vendored art pack
     looks/<art>/style.yaml     # palettes and pens for this look
+  assets/blocking/<panel>/     # 3D blocking (look-independent): figures.yaml, layout.yaml, clay/depth/lettered.png
   assets/<art>/                # frozen art per look; lineage in the manifest
+    characters/hare/sheet.png              # generative looks: model sheet (+ .provenance.yaml)
+    panels/<panel>.request.yaml            # generative looks: the compiled request
+    panels/<panel>.check.yaml              # generative looks: render attempts, checks, final letters
+    panels/<panel>.jpg                     # generative looks: the chosen take, registered
+    panels/takes/<panel>-<n>.jpg           # every render attempt (+ -raw: before lettering removal)
     characters/hare/model.svg              # model-sheet reference (neutral pose)
     characters/hare/napping--sleeping.svg  # one file per (pose, expression) used
     sets/meadow.svg                        # wide backdrop
@@ -65,7 +72,8 @@ example-A-tortoise-hare/
     fonts/comic-neue/*.ttf + OFL.txt       # bundled, open-licensed
   .comicify/
     manifest.yaml              # digests & lineage (see "Staleness") — tracked
-    cache/                     # LLM response cache — gitignored
+    usage.jsonl                # ledger of every paid call (LLM tokens, image/video cost) — tracked
+    cache/                     # LLM response + image request cache — gitignored
   rendered/<art>/vN/           # pages (svg/png), comic.pdf, render.json
 ```
 
@@ -85,7 +93,9 @@ prompt.md + revisions/ + sessions/
                        │
                   [shotlist] ──► [layout → comic.yaml]
                        │
-             [asset generation]  (character sheets: SVG; sets/props: raster)
+             [blocking]  (3D clay per panel, code)
+                       │
+             [asset generation]  (generative: sheets → panel renders; SVG methods: drawings)
                        │
                   [compose]  → resolved scene graph (deterministic)
                        │
@@ -131,23 +141,58 @@ per panel) keep context small.
 - **Text kinds**: speech, thought, whisper, shout, caption, sfx, **device**
   (notification / screen text in the subject product's UI style).
 
-## Visual strategy (hybrid, "freeze once")
+## Visual strategy ("block in 3D, paint once, freeze")
 
-- **Characters are always SVG.** Each character gets a *sheet*: one SVG file with a
-  `<symbol>` per pose, plus swappable expression layers (eyes, mouth, brows) where
-  the rig allows. Panels reference `hare#sitting-smug` + `expression: sleeping`;
-  compose places them with `<use>`. Poses are generated on demand: the shotlist's
-  required (pose, expression) set is diffed against the sheet, and only missing ones
-  are generated (LLM-authored SVG against the character's structured description
-  and a reference pose for consistency), then frozen.
-- **Sets, backgrounds, and complex props may be raster sprites.** Generated once
-  by an image model from `sets/*.yaml` + `style.yaml`, saved under `assets/`, with
-  a provenance sidecar (model, prompt, seed, input digest). SVG is preferred where
-  it holds up (simple props, UI screens).
-- **Subject-product UI is always SVG**, drawn in the comic's hand style from
-  `product.yaml` screen definitions — never a screenshot.
-- We'll revisit after seeing real SVG output; the boundary is a per-asset choice
-  (`kind: svg | raster`), not an architectural one.
+The art direction comes from the spike (`creativity-spike/ACTION-PLAN.md`): code
+decides staging, an image model paints, code letters.
+
+- **Blocking is code.** Every panel is staged as a crude 3D scene (capsule
+  mannequins posed from a named pose library, boxes, a floor) from the shot list,
+  composition and cast, then ray-marched to a gray **clay** render and a depth map
+  (`assets/blocking/<panel>/`). Free, look-independent, byte-reproducible.
+- **Characters are sheets.** Each look gets one model sheet per character
+  (turnaround + expressions, text-to-image), frozen in
+  `assets/<look>/characters/<id>/sheet.png`. Every panel that shows any part of a
+  character passes that character's sheet to the panel render (identity holds
+  only through the sheet).
+- **Lettering comes first.** Every letter is placed against the blocking's
+  projected heads before any art exists (zero planned face overlap and framing
+  are hard constraints), so the lettering is reviewable for free.
+- **Panels are painted from the lettered clay.** An edit model receives image 1 =
+  the clay with our letters drawn at 88% (camera, framing, poses, scale, and where
+  every balloon sits) and the sheets, plus a **compiled prompt**: every phrase
+  traces to a field (shot, angle, pose, expression, action, set, light, the look's
+  style phrase). Prompts are Jinja templates filled by a deterministic compiler,
+  never hand-written. The model composes around the balloons (E13); one removal
+  edit then takes its copies of the lettering out.
+- **Lettering is ours.** Only our crisp vector letters reach the page, re-fitted
+  to the art as drawn (tails re-aimed, SFX moved, a covering balloon nudged).
+- **Subject-product UI** comes from `product.yaml`'s words only, and an insert's
+  screen is copied in exactly by code (see "Product screens (Phase 4)").
+- The SVG methods (`per-panel`, `composite`) still work until the generative path
+  reaches parity (D5); a look picks its method in its art pack.
+
+## Imaging layer (`src/comicify/imaging/`)
+
+- **Models by name**: `imaging/models.yaml` maps a name (`seedream-5-flash-edit`,
+  `flux-klein`, `nano-banana-edit`, …) to a provider endpoint, an estimated price
+  per output, and the argument that takes input images. Art packs refer to names.
+- **`ImageModel`** is the provider contract: run one request, return the media
+  bytes, request id and seed. `FalImageModel` is the implementation (queue submit →
+  result → download). Input images go **inline as data URIs** by default (D6), so
+  product screens never sit in fal's public storage; `InputMode.UPLOAD` is the
+  fallback. The key comes from `FAL_KEY` via the user config's `env_files`.
+- **`Imaging.generate(model, args, images, out=…, stage=…)`** wraps every call:
+  a content-addressed cache in `.comicify/cache/images/<key>/`, keyed by provider
+  + endpoint + canonical args + the input images' sha256 digests in order (never
+  paths or upload URLs). A hit makes no call and rewrites identical bytes.
+- **Provenance**: each output gets `<name>.provenance.yaml` (model, endpoint, args,
+  request id, seed, input digests, estimated cost, timestamp, output digest).
+- **Usage**: each call goes to `.comicify/usage.jsonl` as `fal:<endpoint>` with
+  `images`/`videos` and `est_cost_usd`; the returned `Usage` goes on the manifest
+  entry like token usage. `comicify status` prints a spend line with image cost.
+- `scripts/imaging_smoke.py` makes one real call (~$0.009) to re-verify data-URI
+  inputs and the cache; it is not part of the test suite.
 
 ## Source of truth, staleness, and reconciliation
 
@@ -222,6 +267,8 @@ comicify revise  <project>             # apply pending revisions/
 comicify chat    <project>             # interactive editing session
 comicify assets  <project>             # generate missing/stale assets only
 comicify render  <project> [--backend svg,png,pdf,html] [--fonts outline|embed|system] [--page 2] [--panel 5]
+comicify render  <project> --force panel-render:<panel>   # re-roll one painted panel (a new take)
+comicify take    <panel> [n] [-C <project>]               # list a panel's takes, or pick one back (free)
 comicify review  <project>             # vision critique → proposed revision file
 ```
 
@@ -305,18 +352,304 @@ scene on a new row (cinematography `grid.act_break` / `scene_break`).
 
 | Fidelity | How | Cost |
 |---|---|---|
-| thumbnails (`render --thumbnails`) | code only: silhouettes from stance/height/width, horizon, props, real screens and lettering, panel numbers with shot/angle | free, ~2 s |
+| thumbnails (`render --thumbnails`) | code only: silhouettes from stance/height/width (generative looks: the 3D clay and the final lettered layout), horizon, props, real screens and lettering, panel numbers with shot/angle | free, seconds to a minute |
 | proof (`proof`) | finished art for a few representative panels (greedy coverage of sets, characters, shot scale), the rest as thumbnails, in context | a few panels |
 | final (`render`) | every panel | full |
 
-**Per-panel art** (art pack `method: per-panel`, the default): each panel is
-drawn whole by the model from its **guide** — `structured/guides/<panel>.svg`,
-the thumbnail with lettering zones marked — plus the reference drawings of
-the characters in it. Characters can interact and the camera can move; the
-drawing must carry `data-head-<id>`/`data-hand-<id>` anchors for balloon tails.
-Guides are one file per panel, so editing a panel redraws only that panel.
-Screen inserts stay code-drawn. `method: composite` keeps the older
-pose-sprite compositing.
+**Per-panel art, generative** (art pack `method: generative`, e.g. `ink-flat`):
+
+```
+dialogue         (code)  structured/dialogue.yaml                    conversations, turns, links, sides
+blocking         (code)  assets/blocking/<panel>/figures.yaml        camera, figures, screen boxes, notes
+                         assets/blocking/<panel>/layout.yaml         the lettered layout (one solve)
+blocking-render  (code)  assets/blocking/<panel>/{clay,depth}.png
+lettered         (code)  assets/blocking/<panel>/lettered.png        clay + letters at 88%: image 1
+character-sheet  (paid)  assets/<look>/characters/<id>/sheet.png     one per character, frozen
+panel-request    (code)  assets/<look>/panels/<panel>.request.yaml   model, args (compiled prompt), inputs
+panel-render     (paid)  assets/<look>/panels/<panel>.check.yaml     attempts, checks, final letters
+                         assets/<look>/panels/takes/<panel>-<n>[-raw].jpg   every take + provenance
+panel-art-crop   (code)  assets/<look>/panels/<panel>.jpg            the chosen take, registered
+```
+
+- **Pose vocabulary**: `blocking/poses.yaml`. The shot-list prompt is given the
+  library; a free-text pose maps by keyword (`sprinting-while-tapping-watch` →
+  `running`), an unknown one falls back to its stance's default and is noted in
+  `figures.yaml`. Body plans: bipeds, quadrupeds (by species or a wide
+  silhouette) and groups (a cluster of small mannequins), each with a build read
+  from its visual description (Phase 6, below).
+- **Camera**: shot size and angle set distance, height and field of view, scaled
+  to the subject (a close-up of a tortoise is closer than of a hare). The
+  lettered-layout search then picks a camera move (below). Dutch tilt is applied
+  by compose, not in the clay.
+- **Granularity**: `figures.yaml`, `layout.yaml` and the request files are cheap
+  code outputs re-derived on any shot-list edit, but their bytes change only for
+  the panels whose staging, words or prompt changed, so only those clays and paid
+  renders re-run. Behind that, the imaging cache keys on the exact request and the
+  vision cache on the image's content, so an unchanged re-render makes zero
+  provider calls and is byte-identical.
+- `comicify proof` runs blocking, sheets for the proofed panels' characters,
+  and the proofed panels' renders; `comicify render` paints every panel;
+  `render --thumbnails` runs the free stages and shows clay + final lettering.
+- Screen inserts are painted too (generative looks; the SVG methods keep drawing them
+  in code); a panel that fails to render shows as a thumbnail (or its lettered clay,
+  or, for a screen insert, the code-drawn device) and is retried by the next run.
+
+### Layout-first lettering (Phase 3)
+
+Research: `creativity-spike/research/04`–`07` (E13–E17b). Code: `src/comicify/lettering/`,
+`pipeline/{dialogue,blocking,render_loop,vision}.py`, `render/dialogue.py`.
+
+- **Dialogue intermediate** (`structured/dialogue.yaml`, code from the shot list):
+  conversations per scene; each participant keeps one **side** for the whole
+  conversation; a device voice (`via` on a shot-list line, or a prop that speaks)
+  takes the side opposite whoever holds the device; **turns** are runs of one
+  speaker; **links** join one speaker's lines within a panel (A–B–A stacks);
+  `source` follows the shot list: a listed speaker is `on-panel` even when cropped
+  (`visible: partial`), `off-panel` means not in the panel at all.
+- **Letterer** (`lettering/layout.py`): stacked tiers in reading order, replies
+  stepping to the speaker's side or sharing the row; balanced ~3.4:1 wrapping;
+  breathing room (24 px to the border, 22 px between speakers, 30 px between
+  linked balloons); linked balloons merged by connectors down the speaker's outer
+  edge; one tail per chain, on the balloon nearest the speaker; tail styles
+  (wedge, curved, lightning for a device, bubbles for thought, off-panel);
+  device badges when a tail to the real device would mislead; captions in the
+  upper-left corner; SFX clear of faces and inside the panel. Text is measured
+  with reference lettering (Comic Neue 27 px at 1080p); final letters are set in
+  the look's families at that size, so the planned boxes hold.
+- **Search** (`lettering/search.py`): camera rise × pull-back × sideways move ×
+  wrap/step/stack anchor, cheapest first, projecting heads without rendering.
+  Framing is hard (every listed face in frame, else the speakers'; inserts and
+  ECUs exempt); zero planned face overlap and no spill are the goal; the least
+  overlap is kept and noted when nothing is clear.
+- **Render loop** (`pipeline/render_loop.py`), per attempt: render from the
+  lettered layout → removal edit → register (balloon-shape IoU picks the crop,
+  recorded as layout adherence) → `vision-faces` on the cleaned art (faces far
+  from the plan are asked again once; still far fails) → tails re-aimed at the
+  faces as drawn, curved tails that would cross a face drawn straight, SFX moved
+  off screens and faces → **geometric face test** (our final lettering
+  rasterized exactly, against each face box shrunk 15%; >10% fails; vision
+  decides only for a cast member with no detected face) → a covering balloon or
+  chain moved ≤15% when that clears every face in reading order → `vision-verify`
+  on the finished panel (cast once each, extra people, ghosts, stray lettering,
+  tails; told the linked groups). Failure → a new sample (salted cache key), up to
+  3 renders; then the panel is **flagged** with a note (the best attempt is
+  shown; `render`/`proof` print it). A provider refusal counts as a failed attempt.
+- **Vision calls** go through `LLM.vision` (cached by image content; usage in the
+  ledger as `vision-faces` / `vision-verify`; models per stage in
+  `comicify.toml`, e.g. a Sonnet-class model).
+- **Compose** embeds the registered crop and draws `check.yaml`'s final letters
+  (`render/dialogue.py`, the same geometry as `lettering/shapes.py`).
+- Rules added in the live run: each planned head keeps 1.8 radii of headroom clear
+  above it (`HEAD_UP`; the model draws heads larger and higher); a framed face stays
+  ≥8% of the width from the side edges; shared rows must pass `order_ok`; a face
+  detected far from the plan fails only if a second look disagrees (two agreeing
+  looks mean the art drifted, which is normal); a tail tip never sits under its own
+  balloon. Groups (crowds) are judged by vision, not the geometric test. Verify sees
+  a raster composite (reference fonts), not the final SVG.
+
+### Every frame drawn (Phase 2)
+
+Code: `budget.py`, `pipeline/render_loop.py` (takes), `compiler.py` + art pack
+`generative`, `lettering/postart.py`.
+
+- **`render` paints every panel**, `[render] workers` (comicify.toml; `--workers`
+  overrides) at a time. A panel that fails to draw no longer stops the later stages:
+  the other panels still crop and compose, and the failed one shows as a thumbnail.
+- **Spend cap per run** (`[render] spend_cap_usd`, run config, not a creative flag).
+  Every paid call — image, vision, LLM — reserves room first (images at their table
+  price, vision $0.02, LLM $0.10, settled to the real cost on return). The first call
+  that would pass the cap is refused and the run **stops starting paid calls**; jobs
+  that needed one fail with `SpendCapReached` (no check written, so the next run picks
+  up there), cache hits keep replaying free, and the command prints what was left.
+  Every `render`/`proof`/`assets` run appends its spend (images / vision / LLM, calls,
+  cap reached, panels left) to `.comicify/runs.jsonl` and prints it.
+- **Re-roll**: `--force` accepts a stage or one job (`render --force panel-render:p07`).
+  A forced panel (or one whose image request changed) starts a new **roll**: roll *r*'s
+  takes are numbered *3r+1…3r+3* with their own salts, so nothing earlier is
+  overwritten and roll 0 keeps its original cache keys. `check.yaml` keeps this roll's
+  attempts plus `earlier` takes (art, window, letters, checks); each take's files keep
+  their provenance sidecars; the manifest entry records the chosen take (`take:`).
+  `comicify take <panel>` lists takes; `comicify take <panel> <n>` picks one back for
+  free (rewrites the check and its manifest entry, so it stays fresh, not pinned).
+- **Refusals**: a content-policy refusal (not billed) is asked again, twice, within
+  the attempt; only a repeated refusal costs an attempt.
+- **Backgrounds are art-pack data** (`generative.backgrounds`, keyed by shot size):
+  establishing = the full set, wide = simplified, medium/close = a few strokes or a
+  flat wash, ECU/insert = a plain wash. The set is named in every prompt.
+- **Compiler rules**: placeholder boxes named from the set's landmarks (a backrest in
+  the nap-tree set is "the big shady oak"); `foreground` phrased as the element nearest
+  the camera, cropped by the edge; each character's expression spelled out as a face
+  (`prompts/panel-render/expressions.yaml`, keyword-matched like poses); a group's
+  stated size (from its character file: "a row of five to six") in the panel prompt
+  and the group's sheet; "full bleed: no white margin, no drawn border".
+- **Editorial lint**: a character wearing one expression in 3+ consecutive appearances
+  (lasting states such as asleep, and partial views, don't count).
+- **Post-art polish**: tails aim at the lower middle of the face box (toward the mouth)
+  and stop short of it, uncapped in length; a group's line aims at its nearest drawn
+  member (vision-faces boxes group members); SFX keep off tails, bubbles, badges and
+  connectors as well as faces and screens; the model's own inset frame (a near-white
+  margin closed by a full-width dark line) is detected and the crop kept inside it;
+  verify reports how many group members were drawn and a large overshoot (>1.5× the
+  stated size + 1) is a warning, never a failure.
+- **Poses**: reclining and lying keep the hands low; `reclining-wrist` raises one wrist
+  beside the chin, mirrored so the raised arm is on the far side; a medium shot of a
+  reclining or lying subject aims at the face from slightly above.
+
+**Per-panel art, SVG** (`method: per-panel`): each panel is drawn whole by an LLM
+from its **guide** (`structured/guides/<panel>.svg`, the thumbnail with lettering
+zones marked) plus the reference drawings of its characters; the drawing carries
+`data-head-<id>`/`data-hand-<id>` anchors for tails. `method: composite` keeps
+the older pose-sprite compositing. Both are retired after Phase 3 (D5).
+
+### Product screens (Phase 4)
+
+Code: `product_ui.py` (the rule, words, comparison, lints), `render/screens.py`
+(code-drawn screens, the device plate, the screen raster), `pipeline/blocking.py`
+(the plate in the clay), `pipeline/render_loop.py` (composite, screen check).
+
+- **product.yaml screens hold only on-screen words.** `title` (title bar), elements'
+  `label`/`content` (literal text), `note` per element for anything that isn't on the
+  screen (a trailing two-word parenthetical like "12 Elm St (only open)" is moved to
+  `note` on load), `purpose` (an author note), and an optional `reference_image`
+  (D4: copied exactly). Only the words, each with its role ("'Pay' as a highlighted
+  button", "a bar labelled 'Hare @ max' with the value '0:58'"), reach the image model;
+  `purpose`, notes, the device's parenthetical and screen ids in a description never do.
+- **The rule: composite vs drawn.** A screen is **composited** (code-drawn, or the
+  reference image, filled into the painted art) in every `insert` or `extreme-close-up`
+  of a product device, and whenever it has a `reference_image`. Everywhere else the
+  model **draws** it from its words. Why: in an insert the screen *is* the panel and
+  every word must be exact; a model spells short UI strings wrong often enough (E17b,
+  and this phase's p7/p9 takes: "WANE UA", "Stop tow") that it can't carry an insert.
+  In medium, wide and over-the-shoulder shots the device is part of the action (at an
+  angle, in a paw, partly covered), where a flat composite would look pasted on and
+  the words matter less than the gesture.
+- **How a composite is painted.** The blocking stage draws a flat device plate over
+  the clay where compose draws a code-drawn insert's device (`insert_screen`): for a
+  watch, the wearer's forearm (clay gray, reaching in from the bottom edge), a short
+  strap, the body and a **key-magenta glass** (`figures.yaml` `device`). The lettering
+  search keeps every letter off the device (a fixed keep-clear box the camera can't
+  move); if the letters don't fit beside it, the device is fitted under them. The
+  prompt asks for the device "exactly where it is in image 1", worn by its holder,
+  with a perfectly flat magenta screen, and drops the description's screen words
+  (everything after the first quote or colon). After the removal edit and
+  registration, code finds the key pixels near the planned glass, renders the screen
+  at that box's size (larger type than a code-drawn insert: it's read at page size)
+  and pastes it through the key mask, dilated over the antialiased fringe, so a paw
+  across the screen stays on top. The composited take is `takes/<panel>-<n>-screen.*`
+  and is the panel's `art`. No key color found → the screen is pasted where planned
+  (so the page still carries the exact words) and the take fails.
+- **Legibility.** A screen must be readable in inserts, ECUs, close-ups,
+  over-the-shoulder shots, and wherever the shot list scales the device up
+  (`placement.scale` ≥ 1.5); the prompt then asks for it "large and legible".
+- **Verify reads the screen** in the same call (no extra call; `CheckScreen`,
+  `screen_text`, `screen_text_wrong`, `screen_legible`), cast or not. A drawn screen is
+  transcribed **blind** (vision isn't given the listed words: it reads what it expects
+  and corrected misspellings in E17b); a composite's words are given. Author notes are
+  given, labelled as notes. **Code then compares** the reading with product.yaml:
+  misspellings (fuzzy match ≥ 0.72), missing required fields (on a screen that must be
+  legible), a field read twice, another screen's words, an author note on the screen,
+  plus whatever vision called implausible. A field wrapped over two lines still
+  matches. Any of these fails the take; a wrong screen earns **one** re-roll, then the
+  panel is flagged.
+- **Lints** (`product_ui.screen_findings`, `feature_findings`; in the editorial
+  `lint` too): a description that names a screen other than its prop's (by id, by a
+  button the prop's screen lacks, or by quoting another screen's words), or a prop
+  showing a screen product.yaml or the prop doesn't have, **blocks** `render`, `proof`
+  and `assets` (thumbnails only warn): the fix goes upstream, never a guess. A beat
+  that lists a feature but shows none of that feature's screens is a warning and a
+  high-priority editorial note (show the screen, or drop the feature from the beat).
+- **Versions**: the plate (`PLATE_VERSION`) and the screen check (`SCREEN_VERSION`)
+  are versioned per panel, so only screen panels re-run when they change; non-screen
+  prompts and verify prompts are byte-identical to Phase 3, so their caches hold.
+
+### Character dossiers (Phase 5)
+
+Code: `render/dossier.py`, `blocking/plan.py` (`portrait`, `blocked_pose`),
+`blocking.render_portrait`. `render --appendix` puts one page per speaking cast member
+before the source listings.
+
+- **Who gets a page**: every cast member named as `speaker` of a non-SFX text element,
+  in cast order. Props that speak (a watch) are not cast and get none. A speaker who
+  never appears in a panel is **voice-only**: a page with a "Voice only" card in place
+  of art and no pose strip. A **speaking group** (a chorus) gets a full page whose
+  role line says "a group of N" and whose strip shows the group's mannequins; a silent
+  group gets no page.
+- **Bio from existing fields, no new stage output.** The bio is `cast.yaml`'s
+  `summary` (already one or two sentences per member); role, product use and species
+  come from `cast.yaml`, the product's name from `product.yaml`, and personality,
+  motivation, voice style and up to three sample lines from `characters/<id>.yaml`. So
+  no schema change, no prompt-version bump and no re-authoring.
+- **Art**: the look's generative `sheet.png` if present, else the SVG look's
+  `model.svg`, else a "no character art for this look yet" card (never a paid call).
+  A raster is fitted to its own aspect, never cropped. A wide sheet (≥ 1.4:1) takes
+  half the page with the pose strip under it; a tall model takes a third, with the
+  strip under the text.
+- **Pose strip**: the shot list's poses for the character, mapped exactly as the
+  blocking stages them (`blocked_pose`: the pose library's keyword/stance mapping;
+  quadrupeds stand, walk, run, sit, lie or raise a paw), grouped by the library pose (each tile's caption
+  lists the shot-list slugs it stands for), the four most used, in first-use order.
+  Each tile is a `portrait` blocking (one figure, a fixed three-quarter camera that
+  frames it head to toe, seat/backrest boxes for seated poses, no floor or wall),
+  ray-marched at 320×360 and cached in `.comicify/cache/dossier/` under a digest of
+  its blocking data (free to rebuild; byte-reproducible). Live run: 0.25 s a tile.
+- **Determinism**: nothing on the page depends on time or order beyond the
+  intermediates, so an unchanged re-render is byte-identical (PNG and PDF) with zero
+  paid calls.
+
+### Blocking quality (Phase 6)
+
+Code: `blocking/bodies.py` (builds, quadruped poses), `blocking/furniture.py` (set
+furniture), `blocking/plan.py` (camera rules, staging), `blocking/scene.py` (a dome
+primitive and turned boxes), `lettering/search.py` (wider camera moves, a "main"
+framing pass). `figures.yaml` stays the only input of the clay; `VERSION` 4.
+
+- **Builds, not rigs.** `build_for(character)` reads `visual.species`, `silhouette` and
+  `proportions` and returns a `Build` (stored per figure in `figures.yaml`; None = the
+  default adult mannequin, byte-identical to Phase 1–5): head size from "3.5 heads
+  tall" / "head about one third of the height" / "big head" / a child; the body below the
+  neck shrinks so the figure keeps its height; "tall/lanky" narrows and thins the limbs,
+  "stocky/stout" widens and thickens them; long-eared species (hare, rabbit, donkey…) get
+  ears along the head's own up (a lying hare's ears lie flat), pointed-eared ones short
+  ears. Why: the image model draws a cartoon animal with its sheet's proportions, so the
+  human-sized mannequin head planned faces too small and too high, and balloons landed
+  on them (Phase 1 p1/p3, this phase's baseline p3: the hare's face 100% covered).
+  The projected head radius follows the build, so the lettering keeps a cartoon head's
+  real size clear. MPFB rigs stay unneeded: the named poses plus builds cover a fable.
+- **Quadrupeds pose.** A library pose maps to a quadruped pose (`quadruped_pose`):
+  lying/reclining lie, walks walk, runs run, seated/crouched poses sit, a raised arm
+  (waving, cheering, pointing, a watch) raises the far front paw, the rest stand. A
+  shell build (tortoise, turtle) is a dome cut flat underneath on stubby legs with a
+  head on a short neck; lying or sitting it settles with its legs tucked. Other
+  quadrupeds keep Phase 1's body (byte-identical when standing or lying) with new leg
+  layouts for the new poses. The dossier strip follows (`blocked_pose`), so the
+  tortoise shows walking/waving tiles instead of one generic tile.
+- **Set furniture.** `sets/<id>.yaml` may list `furniture` (`name`, `kind`: bench,
+  chair, stool, sofa, log, stump, rock, ledge, wall, tree, post, desk, counter, vehicle;
+  optional `size` in metres). Optional: without it the set's landmarks are read for
+  furniture words in the compiler's placeholder order ("the big shady oak beside the
+  path" → a tree), so existing projects get furniture with no re-authoring. A seated
+  biped sits on the set's seat, a reclining one leans on its backrest (a tree is an
+  upright trunk, a rock a dome, a wall/bench a turned box), a typing or desk/counter
+  pose gets the surface in front, a seated figure in a vehicle set gets a dashboard box.
+  Each box carries the furniture's `name`, which the panel prompt uses for the gray
+  shape. With neither furniture nor a matching landmark, Phase 1's generic boxes stay.
+- **Camera rules.** Inserts, and extreme close-ups about a hand or a prop (hand/prop
+  words and held props outweigh eye/face words in the description, action and pose),
+  aim at the holder's hand at its own depth, not the head. Over-the-shoulder: the
+  character facing away or in the foreground (else the second listed) is restaged near
+  the camera at a frame edge, its back to us and turned to the subject, who turns
+  toward it; the camera aims past it at the subject's face from the shoulder's head
+  height; the lettering search doesn't require the shoulder's face in frame and the
+  prompt says "seen from behind in the near foreground". Alone, the camera looks over
+  the character's shoulder at their hands. Angle checks: a high angle looks down at
+  least 20°, a low angle up at least 8° from at least 6 cm (scaled) above the floor
+  (a low camera on a tortoise had gone under the floor); eye level is untouched.
+- **Search.** Bigger heads need more room: rises up to .6 frame heights and pulls to
+  ×2. Between "every listed face" and "the speakers' faces", a "main" pass keeps the
+  first listed character framed (the rebuilt p8: a big foreground head no move could
+  frame with the rest fell out of the panel because the panel has no speakers).
+- `render --thumbnails` already shows the clay with the final lettering (Phase 3), so
+  all of this is reviewable for free before any paid call.
 
 ## Creative discipline: the script editor
 
@@ -378,7 +711,8 @@ look, scoped to its scenes.
 - **Rendering** = compose (`render/compose.py`, all layout decisions) → scene
   graph (`render/scene.py`) → backends (`render/backends/`, registry). Missing
   assets render as labeled placeholders, so `render --skip-assets` gives a
-  blocking pass. Screens are drawn deterministically from `product.yaml`.
+  blocking pass. Screens are drawn deterministically from `product.yaml` (composited
+  into painted inserts since Phase 4).
 
 ## Implementation choices
 
@@ -408,5 +742,5 @@ look, scoped to its scenes.
   reuse across poses? Start with whole poses + expression layers.
 - Should `rendered/` be committed by default? (Leaning: no, but `rendered/` gets a
   manifest so a render is reproducible from a commit.)
-- Image-model provider abstraction is less standardized than chat LLMs — need a
-  thin interface of our own.
+- Image-model provider abstraction is less standardized than chat LLMs — answered
+  with a thin interface of our own (see "Imaging layer").

@@ -231,15 +231,19 @@ def look_panels(ctx: Context) -> list[str]:
 
 
 def art_panels(ctx: Context) -> list[str]:
-    """Panels the per-panel stage draws: this look's, minus screen inserts (code-drawn)."""
+    """Panels the per-panel stage draws: this look's, minus screen inserts for the SVG
+    methods (code-drawn). A generative look paints its screen inserts too (Phase 4): the
+    scene is drawn, and the screen is composited in by code (`product_ui`)."""
     st = ctx.store
     devices = {p.id for p in st.props().props if p.screens}
     mine = set(look_panels(ctx))
+    painted_inserts = st.art().method == "generative"
     out = []
     for panel in st.shotlist().panels:
         if panel.id not in mine:
             continue
-        if panel.shot == "insert" and any(pp.prop in devices for pp in panel.props):
+        if panel.shot == "insert" and any(pp.prop in devices for pp in panel.props) \
+                and not painted_inserts:
             continue
         if ctx.only is None or panel.id in ctx.only:
             out.append(panel.id)
@@ -306,19 +310,34 @@ PANEL_ART = LLMStage(
 
 
 class ForMethod:
-    """Runs a stage only for looks whose art pack uses the given method."""
+    """Runs a stage only for looks whose art pack uses the given method(s)."""
 
-    def __init__(self, stage, method: str):
-        self.stage, self.method, self.name = stage, method, stage.name
+    def __init__(self, stage, *methods: str):
+        self.stage, self.methods, self.name = stage, set(methods), stage.name
 
     def jobs(self, ctx: Context) -> list[Job]:
-        return self.stage.jobs(ctx) if ctx.store.art().method == self.method else []
+        return self.stage.jobs(ctx) if ctx.store.art().method in self.methods else []
 
 
-LOOK_STAGES = [LookStage(), STYLE, FontsStage(), CHARACTER_MODEL,
-               ForMethod(PANEL_ART, "per-panel"),
+def _generative_stages():
+    from .blocking import BLOCKING_STAGES
+    from .generative import GENERATIVE_STAGES
+    return [ForMethod(s, "generative") for s in (*BLOCKING_STAGES, *GENERATIVE_STAGES)]
+
+
+# Foundations every look needs, then the art for its method. Generative looks: 3D
+# blocking (look-independent, free) → character sheets → compiled requests → panels.
+FOUNDATION_STAGES = [LookStage(), STYLE, FontsStage(),
+                     ForMethod(CHARACTER_MODEL, "per-panel", "composite")]
+PANEL_STAGES = [ForMethod(PANEL_ART, "per-panel"), *_generative_stages()]
+LOOK_STAGES = [*FOUNDATION_STAGES, *PANEL_STAGES,
                ForMethod(CHARACTER_POSE, "composite"), ForMethod(SET_BACKDROP, "composite"),
                ForMethod(PROP_ART, "composite")]
+PANEL_FAILURES_OK = {"panel-art", "panel-render", "panel-art-crop"}  # → thumbnail
+# Free stages for `render --thumbnails`: vendoring, and for generative looks the dialogue,
+# 3D blocking and lettered layout (so thumbnails show clay + the final lettering).
+THUMBNAIL_STAGES = [LookStage(), *[s for s in _generative_stages()
+                                   if s.name in ("dialogue", "blocking", "blocking-render")]]
 
 
 def proof_panels(ctx: Context, count: int = 3) -> list[str]:

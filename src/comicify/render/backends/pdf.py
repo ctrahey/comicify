@@ -34,5 +34,7 @@ class PdfBackend:
         layout = img2pdf.get_layout_fun((img2pdf.px_to_pt(first.width, 96),
                                          img2pdf.px_to_pt(first.height, 96)))
         out = out_dir / "comic.pdf"
-        out.write_bytes(img2pdf.convert(images, layout_fun=layout))
+        # No dates and no time-derived /ID (pikepdf's): an unchanged re-render is byte-identical.
+        out.write_bytes(img2pdf.convert(images, layout_fun=layout, nodate=True,
+                                        engine=img2pdf.Engine.internal))
         return [out]

@@ -7,6 +7,7 @@ from .cast import Cast, CastMember, Character
 from .direction import ArtPack, Axis, CinematographyPack, Direction, NarrativePack, Pack
 from .composition import Composition, PanelComposition
 from .comic import Comic, Page, PanelSlot
+from .dialogue import Dialogue
 from .evaluation import (
     AnswerSource,
     ClarificationAnswer,
@@ -41,6 +42,7 @@ __all__ = [
     "Composition",
     "ComicIntent",
     "Concern",
+    "Dialogue",
     "Direction",
     "Evaluation",
     "Feature",

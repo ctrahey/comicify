@@ -33,6 +33,7 @@ SINGLETON_FILES = {
     "shotlist": "shotlist.yaml",
     "comic": "comic.yaml",
     "composition": "composition.yaml",
+    "dialogue": "dialogue.yaml",
 }
 # Collection artifacts: kind -> subdirectory of structured/.
 COLLECTION_DIRS = {

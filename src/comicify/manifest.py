@@ -45,6 +45,7 @@ class Entry(BaseModel):
     output_digest: str
     written_at: str
     usage: Usage | None = None
+    take: str | None = Field(default=None, description="Paid renders: the chosen take's file.")
 
 
 class Status(StrEnum):
@@ -87,6 +88,7 @@ class Manifest(BaseModel):
         model: str,
         inputs: list[Path],
         usage: Usage | None = None,
+        take: str | None = None,
     ) -> None:
         self.entries[project.rel(path)] = Entry(
             produced_by=produced_by,
@@ -95,6 +97,7 @@ class Manifest(BaseModel):
             output_digest=digest_file(path) or "missing",
             written_at=dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
             usage=usage,
+            take=take,
         )
 
     # --- querying --------------------------------------------------------------

@@ -187,23 +187,69 @@ def _editorial_round(project: Project, llm, accept_defaults: bool, workers: int)
 
 
 def _run_looks(project: Project, llm, workers: int, only: frozenset[str] | None = None,
-               stages=None) -> None:
-    """Build every look the comic uses (scenes may override the comic's art style)."""
+               stages=None, force: frozenset[str] = frozenset()) -> list[str]:
+    """Build every look the comic uses (scenes may override the comic's art style).
+    Returns the panels left undrawn (shown as thumbnails; the next run retries them)."""
+    from .budget import SpendCapReached
+    from .pipeline.look import PANEL_FAILURES_OK
     from .store import Store
+    left: list[str] = []
+    _screen_preflight(project, paid=llm is not None)
     for look in Store(project).looks():
         console.print(f"[dim]look: {look}[/dim]")
-        ctx = Context(project, llm, frozenset(), workers, look=look, only=only)
+        ctx = Context(project, llm, force, workers, look=look, only=only)
         try:
-            run_stages(ctx, stages or LOOK_STAGES, RichReporter())
+            run_stages(ctx, stages or LOOK_STAGES, RichReporter(), tolerate=PANEL_FAILURES_OK)
         except StageFailed as e:
-            if e.stage != "panel-art":
+            capped = all(isinstance(err, SpendCapReached) for _, err in e.failures)
+            if not e.tolerated and not capped:
                 console.print(f"[red]{escape(str(e))}[/red]")
                 raise typer.Exit(1) from e
             # A panel that failed to draw doesn't block the comic: it renders as a
             # thumbnail, and the next render retries it.
-            console.print(f"[yellow]{len(e.failures)} panel(s) not drawn (shown as "
-                          f"thumbnails; re-run render to retry):[/yellow] "
-                          + ", ".join(job.key.split(':', 1)[1] for job, _ in e.failures))
+            ids = list(dict.fromkeys(job.key.split(":", 1)[1] for job, _ in e.failures
+                                     if ":" in job.key))
+            left += ids
+            why = "the run's spend cap was reached" if capped else "drawing failed"
+            console.print(f"[yellow]{len(ids)} item(s) not drawn ({why}; shown as thumbnails; "
+                          f"re-run render to continue):[/yellow] " + ", ".join(ids))
+    return left
+
+
+def _screen_preflight(project: Project, paid: bool) -> None:
+    """Phase 4: a description naming another screen than its prop's stops a paid run (the
+    fix goes upstream, never a guess); a feature beat without its screen is a warning."""
+    from .product_ui import preflight
+    from .models import Props, ShotList, SubjectProduct
+    from .store import Store
+    st = Store(project)
+    if not all(st.path(m).exists() for m in (ShotList, SubjectProduct, Props)):
+        return
+    blocking, warn = preflight(st)
+    for f in warn:
+        console.print(f"[yellow]warning: {escape(f.problem)}[/yellow]")
+    for f in blocking:
+        console.print(f"[red]{escape(f.problem)}[/red] {escape(f.proposal)}")
+    if blocking and paid:
+        console.print("[red]Screen mismatches block a paid render: fix the shot list or "
+                      "product.yaml (or run `comicify edit`).[/red]")
+        raise typer.Exit(1)
+
+
+def _run_config(project: Project):
+    from .budget import RunConfig
+    return RunConfig.load(project)
+
+
+def _report_run(project: Project, command: str, run, left: list[str]) -> None:
+    from .budget import log_run
+    log_run(project, command, run, left)
+    console.print(escape(run.line()))
+    if run.stopped:
+        console.print(f"[yellow]spend cap reached: {len(left)} panel(s) left undrawn"
+                      + (f": {', '.join(left)}" if left else "")
+                      + ". Raise [render] spend_cap_usd in comicify.toml or re-run later; "
+                        "finished work replays free from the caches.[/yellow]")
 
 
 def _escape_all(value):
@@ -342,7 +388,10 @@ def assets(
     project = _project(path)
     _locked(project)
     _show_direction(project)
-    _run_looks(project, _llm(project, model, no_cache), workers)
+    from .budget import run_spend
+    with run_spend(_run_config(project).spend_cap_usd) as run:
+        left = _run_looks(project, _llm(project, model, no_cache), workers, force=_force(force))
+    _report_run(project, "assets", run, left)
 
 
 @app.command()
@@ -360,14 +409,20 @@ def render(
     colophon: Annotated[bool, typer.Option(
         help="Append a 'behind the panels' page with provenance and token usage.")] = True,
     appendix: Annotated[bool, typer.Option(
-        help="Append pages showing every structured intermediate.")] = False,
+        help="Append character dossiers (art, bio, clay poses; free) and pages "
+             "showing every structured intermediate.")] = False,
     thumbnails: Annotated[bool, typer.Option(
         "--thumbnails", help="Storyboard fidelity: silhouettes and real lettering, no art "
                              "generation (free). Iterate on layout here.")] = False,
     model: ModelOpt = None,
-    workers: Annotated[int, typer.Option(help="Concurrent LLM calls per stage.")] = 4,
+    force: ForceOpt = None,
+    workers: Annotated[int | None, typer.Option(
+        help="Concurrent jobs per stage (panels drawn at once); default from comicify.toml "
+             "[render] workers, else 4.")] = None,
 ) -> None:
-    """Render the comic from structured/ and assets/ into rendered/vN/."""
+    """Render the comic from structured/ and assets/ into rendered/vN/.
+
+    `--force panel-render:<panel>` re-rolls one panel (a new take; earlier takes are kept)."""
     project = _project(path)
     _locked(project)
     if fonts == FontMode.SYSTEM and not local_fonts_ok:
@@ -377,20 +432,29 @@ def render(
     _show_direction(project)
     from .render.compose import Fidelity
     from .store import Store
+    from .budget import run_spend
     if thumbnails:
         skip_assets = True
-    ctx = Context(project, None if skip_assets else _llm(project, model, False), frozenset(),
-                  workers)
-    if skip_assets:
-        _run_looks(project, None, workers, stages=LOOK_STAGES[:1])  # vendor art packs only
-    else:
-        _run_looks(project, ctx.llm, workers)
+    cfg = _run_config(project)
+    workers = workers or cfg.workers
+    llm = None if skip_assets else _llm(project, model, False)
+    with run_spend(None if skip_assets else cfg.spend_cap_usd) as run:
+        if thumbnails:  # free: vendoring, plus blocking and the lettered layout (generative)
+            from .pipeline.look import THUMBNAIL_STAGES
+            left = _run_looks(project, None, workers, stages=THUMBNAIL_STAGES)
+        elif skip_assets:  # vendor art packs only
+            left = _run_looks(project, None, workers, stages=LOOK_STAGES[:1])
+        else:
+            left = _run_looks(project, llm, workers, force=_force(force))
     backends = _force(backend) or {"svg", "png"}
     look = Store(project).direction().art.id
     result = render_comic(project, look, sorted(backends), fonts, colophon=colophon,
                           appendix=appendix,
                           fidelity=Fidelity.THUMBNAILS if thumbnails else Fidelity.FINAL)
     _report_missing(result.missing_assets)
+    _report_flagged(project, look)
+    if not skip_assets:
+        _report_run(project, "render", run, left)
     console.print(f"[green]complete![/green] find your comic in [bold]{result.out_dir}[/bold]")
 
 
@@ -416,6 +480,7 @@ def status(path: ProjectArg = Path(".")) -> None:
         files.setdefault(rel, project.root / rel)
     if not files:
         console.print("No intermediates yet.")
+        _print_spend(project)
         return
     style = {
         Status.FRESH: "green", Status.STALE: "yellow", Status.PINNED: "magenta",
@@ -427,6 +492,31 @@ def status(path: ProjectArg = Path(".")) -> None:
         entry = manifest.entries.get(rel)
         table.add_row(rel, f"[{style[st]}]{st}[/{style[st]}]", entry.produced_by if entry else "")
     console.print(table)
+    _print_spend(project)
+
+
+def _print_spend(project: Project) -> None:
+    """One cost line from the usage ledger: LLM tokens and image/video calls."""
+    from .usage import ledger, spend
+    if ledger(project):
+        console.print(escape(spend(project).line()))
+
+
+def _report_flagged(project: Project, look: str) -> None:
+    """Panels whose render attempts all failed a check: shown, never silently accepted."""
+    from . import yamlio
+    from .models.lettering import PanelCheck
+    from .store import Store
+    st = Store(project, look)
+    for p in st.shotlist().panels:
+        path = st.panel_check_path(p.id)
+        if path.exists():
+            c = yamlio.read_model(path, PanelCheck)
+            if c.status == "flagged":
+                console.print(f"[yellow]flagged {p.id}:[/yellow] {escape(c.note or '')}")
+            chosen = c.take(c.chosen)
+            for w in (chosen.warnings if chosen else []):
+                console.print(f"[yellow]note {p.id}:[/yellow] {escape(w)}")
 
 
 def _report_missing(missing: list[str]) -> None:
@@ -448,28 +538,75 @@ def proof(
     backend: Annotated[list[str] | None, typer.Option(
         "--backend", "-b", help=f"Output format(s): {', '.join(BACKENDS)}.")] = None,
     model: ModelOpt = None,
-    workers: Annotated[int, typer.Option(help="Concurrent LLM calls per stage.")] = 4,
+    force: ForceOpt = None,
+    workers: Annotated[int | None, typer.Option(
+        help="Concurrent jobs per stage; default from comicify.toml [render] workers.")] = None,
 ) -> None:
     """Spot-check the look: draw a few representative panels at full fidelity and render the
     comic with the rest as thumbnails — before paying for every panel."""
-    from .pipeline.look import PANEL_ART, ForMethod, proof_panels
+    from .pipeline.look import FOUNDATION_STAGES, PANEL_STAGES, proof_panels
     from .render.compose import Fidelity
     from .store import Store
     project = _project(path)
     _locked(project)
     _show_direction(project)
+    from .budget import run_spend
     llm = _llm(project, model, False)
+    cfg = _run_config(project)
+    workers = workers or cfg.workers
     base = Context(project, llm, frozenset(), workers)
     chosen = _force(panel) and sorted(_force(panel)) or proof_panels(base, count)
     console.print(f"[bold]proofing:[/bold] {', '.join(chosen)}")
     # Foundations for every look, then finished art for the sampled panels only.
-    _run_looks(project, llm, workers, only=frozenset(chosen),
-               stages=[*LOOK_STAGES[:4], ForMethod(PANEL_ART, "per-panel")])
+    with run_spend(cfg.spend_cap_usd) as run:
+        left = _run_looks(project, llm, workers, only=frozenset(chosen),
+                          stages=[*FOUNDATION_STAGES, *PANEL_STAGES], force=_force(force))
     look = Store(project).direction().art.id
     result = render_comic(project, look, sorted(_force(backend) or {"png", "pdf"}),
                           FontMode.OUTLINE, colophon=True, fidelity=Fidelity.FINAL)
+    _report_flagged(project, look)
+    _report_run(project, "proof", run, left)
     console.print(f"[green]proof ready:[/green] [bold]{result.out_dir}[/bold] "
                   f"({len(chosen)} finished panels; the rest are thumbnails)")
+
+
+@app.command()
+def take(
+    panel: Annotated[str, typer.Argument(help="Panel id, e.g. p07-wake-alarm.")],
+    n: Annotated[int | None, typer.Argument(help="Take number to use; omit to list takes.")]
+        = None,
+    path: Annotated[Path, typer.Option("--project", "-C", help="Comic project directory.")]
+        = Path("."),
+) -> None:
+    """List a painted panel's takes, or pick one (free; then run `comicify render`).
+
+    Every take of every re-roll (`render --force panel-render:<panel>`) is kept with its
+    provenance under assets/<look>/panels/takes/."""
+    from .pipeline.generative import choose_take
+    from .pipeline.render_loop import previous_check
+    from .store import Store
+    project = _project(path)
+    _locked(project)
+    look = Store(project).direction().art.id
+    ctx = Context(project, look=look)
+    chk = previous_check(ctx, panel)
+    if chk is None:
+        console.print(f"[red]{escape(panel)} has no render yet[/red]")
+        raise typer.Exit(2)
+    if n is None:
+        for a in sorted([*chk.earlier, *chk.attempts], key=lambda a: a.n):
+            mark = "[green]●[/green]" if a.n == chk.chosen else " "
+            state = ("pass" if a.passed else "error" if a.error else
+                     "; ".join(a.problems) or "unchecked")
+            console.print(f"{mark} take {a.n}: {escape(a.clean or '-')} [dim]{escape(state)}[/dim]")
+        return
+    try:
+        chk = choose_take(ctx, panel, n)
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(2) from e
+    console.print(f"{escape(panel)}: take {n} chosen ({chk.status}); run "
+                  f"[bold]comicify render[/bold] to use it")
 
 
 @app.command()

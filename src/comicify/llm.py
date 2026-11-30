@@ -33,6 +33,7 @@ from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.models import Model as PAIModel
 from pydantic_ai.models.test import TestModel
 
+from . import budget
 from .manifest import digest_text
 from .project import Project
 from .prompting import RenderedPrompt
@@ -188,7 +189,12 @@ class LLM:
                 return output
 
         started = time.monotonic()
-        result = agent.run_sync(prompt.user)
+        est = 0.0 if model_name == "test" else budget.LLM_ESTIMATE
+        budget.reserve(est, prompt.stage)
+        try:
+            result = agent.run_sync(prompt.user)
+        finally:
+            budget.release(est)
         output = result.output
         usage = Usage.from_run(result.usage, time.monotonic() - started)
         record(self.project, prompt.stage, model_name, usage, cached=False)
@@ -200,6 +206,60 @@ class LLM:
                 "usage": usage.model_dump(),
             }, indent=2), encoding="utf-8")
         return CallResult(output, model_name, cached=False, usage=usage)
+
+
+    def vision(
+        self,
+        prompt: RenderedPrompt,
+        images: list[tuple[bytes, str]],
+        output_type: type[T],
+        *,
+        max_tokens: int = 4_000,
+    ) -> CallResult[T]:
+        """One structured inference over images (`(bytes, media type)`, in order, after the
+        user text). Cached like `structured`, keyed by the images' content digests (never
+        their paths: E15b's stale face boxes came from a path-keyed cache)."""
+        import hashlib
+
+        from pydantic_ai import BinaryContent
+
+        model_name = self.config.model_for(prompt.stage)
+        key = digest_text(json.dumps({
+            "model": model_name,
+            "system": prompt.system,
+            "user": prompt.user,
+            "images": [hashlib.sha256(data).hexdigest() for data, _ in images],
+            "schema": output_type.model_json_schema(),
+            "temperature": self.config.temperature,
+        }, sort_keys=True)).removeprefix("sha256:")
+        cache_path = self.project.cache_dir / prompt.stage / f"{key}.json"
+        if self.config.use_cache and model_name != "test" and cache_path.exists():
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            usage = Usage.model_validate(data["usage"])
+            record(self.project, prompt.stage, model_name, usage, cached=True)
+            return CallResult(output_type.model_validate(data["output"]), model_name,
+                              cached=True, usage=usage)
+        settings: dict = {"max_tokens": max_tokens}
+        if self.config.temperature is not None:
+            settings["temperature"] = self.config.temperature
+        agent = Agent(_resolve(model_name), output_type=output_type,
+                      instructions=prompt.system, model_settings=settings, retries=3)
+        started = time.monotonic()
+        est = 0.0 if model_name == "test" else budget.VISION_ESTIMATE
+        budget.reserve(est, prompt.stage)
+        try:
+            result = agent.run_sync([prompt.user, *(BinaryContent(data, media_type=mt)
+                                                    for data, mt in images)])
+        finally:
+            budget.release(est)
+        usage = Usage.from_run(result.usage, time.monotonic() - started)
+        record(self.project, prompt.stage, model_name, usage, cached=False)
+        if model_name != "test":
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps({"output": result.output.model_dump(mode="json"),
+                                              "usage": usage.model_dump()}, indent=2),
+                                  encoding="utf-8")
+        return CallResult(result.output, model_name, cached=False, usage=usage)
 
 
 def write_config_template(path: Path) -> None:

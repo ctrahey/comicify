@@ -1,0 +1,343 @@
+# The named pose library: the shot list's `pose` vocabulary for 3D blocking.
+#
+# Joints are in body space: x forward, y up, z = the body's left; standing height 1,
+# feet at the origin. A pose is either a full joint set or `base:` plus the joints it
+# changes. `raised: l` marks a one-armed pose whose raised (left) arm must be the arm away
+# from the camera: the blocking mirrors the pose when the body's left faces the camera.
+# A keyword with `+` needs every part to match ("reclin+watch"). `stance` is the body-height class it belongs to (the shot list's `stance`).
+# `keywords` map free-text shot-list slugs onto a pose ("sprinting-while-tapping-watch"
+# → running); a slug that matches nothing falls back to its stance's default pose and
+# is reported in the panel's blocking notes.
+#
+# Ported from the creativity spike (creativity-spike/blocking3d.py `POSES`), plus the
+# running, waving, cheering, crouching, lying and reclining poses a fable needs.
+# Mannequins are only for staging: the image model repaints them from the sheets.
+
+defaults:            # stance → pose used when a slug matches nothing
+  standing: standing
+  crouching: crouching
+  sitting: sitting
+  lying: lying
+
+poses:
+  standing:
+    stance: standing
+    description: upright, arms relaxed at the sides
+    keywords: [stand, idle, wait, listen, chat, talk, greet, watching, look, observ, lined-up]
+    joints:
+      head: [0, .92, 0]
+      neck: [0, .83, 0]
+      pelvis: [0, .54, 0]
+      l_sho: [0, .81, .11]
+      l_elb: [0, .63, .13]
+      l_wri: [.02, .47, .13]
+      r_sho: [0, .81, -.11]
+      r_elb: [0, .63, -.13]
+      r_wri: [.02, .47, -.13]
+      l_hip: [0, .52, .06]
+      l_knee: [.01, .28, .06]
+      l_ank: [0, .04, .06]
+      r_hip: [0, .52, -.06]
+      r_knee: [.01, .28, -.06]
+      r_ank: [0, .04, -.06]
+
+  standing-pointing:
+    stance: standing
+    description: standing, one arm pointing ahead
+    keywords: [point, gesture, indicat, show]
+    base: standing
+    joints:
+      l_elb: [.22, .78, .15]
+      l_wri: [.45, .82, .14]
+
+  standing-wrist-up:
+    stance: standing
+    description: standing, wrist raised in front of the face (talking into or reading a watch)
+    keywords: [watch, wrist, flash, check]
+    base: standing
+    joints:
+      l_elb: [.12, .66, .17]
+      l_wri: [.18, .84, .06]
+
+  standing-phone-up:
+    stance: standing
+    description: standing, both hands holding a phone up in front of the chest
+    keywords: [phone, photo, snap, text, scroll, tap, dismiss]
+    base: standing
+    joints:
+      l_elb: [.14, .68, .16]
+      l_wri: [.26, .80, .05]
+      r_elb: [.14, .68, -.16]
+      r_wri: [.26, .80, -.03]
+
+  standing-eating:
+    stance: standing
+    description: standing, one hand at the mouth
+    keywords: [eat, bite, drink, snack, burger]
+    base: standing
+    joints:
+      r_elb: [.10, .70, -.17]
+      r_wri: [.11, .88, -.04]
+      l_elb: [.12, .66, .16]
+      l_wri: [.2, .72, .06]
+
+  standing-arms-crossed:
+    stance: standing
+    description: standing, arms folded across the chest
+    keywords: [arms-cross, fold]
+    base: standing
+    joints:
+      l_elb: [.07, .64, .16]
+      l_wri: [.11, .71, -.07]
+      r_elb: [.07, .64, -.16]
+      r_wri: [.11, .69, .07]
+
+  standing-stretching:
+    stance: standing
+    description: standing tall, both arms stretched overhead
+    keywords: [stretch, yawn, warm]
+    base: standing
+    joints:
+      l_elb: [-.02, .98, .14]
+      l_wri: [.0, 1.12, .07]
+      r_elb: [-.02, .98, -.14]
+      r_wri: [.0, 1.12, -.07]
+
+  waving:
+    stance: standing
+    description: standing, one arm raised and waving
+    keywords: [wave, waving, hail, pennant, flag, salute]
+    base: standing
+    joints:
+      l_elb: [.04, .92, .22]
+      l_wri: [.06, 1.06, .24]
+
+  cheering:
+    stance: standing
+    description: both arms thrown up in triumph or cheering
+    keywords: [cheer, celebrat, jump, triumph, victory, win, hooray]
+    base: standing
+    joints:
+      l_elb: [.02, .96, .20]
+      l_wri: [.04, 1.10, .22]
+      r_elb: [.02, .96, -.20]
+      r_wri: [.04, 1.10, -.22]
+
+  slumped:
+    stance: standing
+    description: standing slumped, head down, shoulders dropped
+    keywords: [slump, dismay, defeat, sad, sigh, droop, mope, lose]
+    base: standing
+    joints:
+      head: [.10, .83, 0]
+      neck: [.06, .77, 0]
+      l_sho: [.04, .76, .11]
+      r_sho: [.04, .76, -.11]
+      l_elb: [.05, .58, .12]
+      l_wri: [.08, .42, .11]
+      r_elb: [.05, .58, -.12]
+      r_wri: [.08, .42, -.11]
+
+  walking:
+    stance: standing
+    description: mid-stride walk
+    keywords: [walk, stroll, plod, trudg, amble, step, march, crossing]
+    base: standing
+    joints:
+      l_elb: [-.06, .64, .14]
+      l_wri: [-.08, .49, .13]
+      r_elb: [.06, .64, -.14]
+      r_wri: [.10, .50, -.13]
+      l_knee: [.12, .28, .06]
+      l_ank: [.15, .04, .06]
+      r_knee: [-.08, .28, -.06]
+      r_ank: [-.17, .07, -.06]
+
+  walking-on-call:
+    stance: standing
+    description: walking with one hand at the ear (a call, an earpiece)
+    keywords: [call, earpiece]
+    base: standing
+    joints:
+      l_elb: [-.02, .78, .17]
+      l_wri: [.03, .90, .08]
+      r_elb: [.1, .65, -.15]
+      r_wri: [.24, .56, -.13]
+      l_knee: [.12, .28, .06]
+      l_ank: [.15, .04, .06]
+      r_knee: [-.08, .28, -.06]
+      r_ank: [-.17, .07, -.06]
+
+  running:
+    stance: standing
+    description: running hard, leaning forward, arms pumping
+    keywords: [run, sprint, dash, race, rush, spring, bolt, chase, flee, zoom]
+    joints:
+      head: [.10, .89, 0]
+      neck: [.07, .80, 0]
+      pelvis: [0, .50, 0]
+      l_sho: [.06, .78, .11]
+      l_elb: [-.12, .66, .14]
+      l_wri: [-.06, .54, .13]
+      r_sho: [.06, .78, -.11]
+      r_elb: [.17, .62, -.14]
+      r_wri: [.28, .70, -.10]
+      l_hip: [0, .49, .06]
+      l_knee: [.20, .33, .06]
+      l_ank: [.14, .10, .06]
+      r_hip: [0, .49, -.06]
+      r_knee: [-.08, .27, -.06]
+      r_ank: [-.26, .20, -.06]
+
+  stumbling:
+    stance: standing
+    description: off balance, pitching forward, arms flung out
+    keywords: [stumbl, trip, fall, tumbl, stagger]
+    base: running
+    joints:
+      head: [.20, .80, 0]
+      neck: [.15, .73, 0]
+      l_sho: [.13, .71, .11]
+      r_sho: [.13, .71, -.11]
+      l_elb: [.22, .78, .22]
+      l_wri: [.32, .86, .26]
+      r_elb: [.22, .60, -.22]
+      r_wri: [.30, .52, -.26]
+
+  crouching:
+    stance: crouching
+    description: crouched low, knees bent
+    keywords: [crouch, squat, kneel, duck, hide, peek, lean, sneak]
+    joints:
+      head: [.10, .64, 0]
+      neck: [.07, .56, 0]
+      pelvis: [-.04, .33, 0]
+      l_sho: [.06, .54, .11]
+      l_elb: [.14, .40, .14]
+      l_wri: [.22, .30, .12]
+      r_sho: [.06, .54, -.11]
+      r_elb: [.14, .40, -.14]
+      r_wri: [.22, .30, -.12]
+      l_hip: [-.04, .31, .07]
+      l_knee: [.18, .30, .08]
+      l_ank: [.08, .04, .08]
+      r_hip: [-.04, .31, -.07]
+      r_knee: [.18, .30, -.08]
+      r_ank: [.08, .04, -.08]
+
+  sitting:
+    stance: sitting
+    description: seated upright, hands on the knees
+    keywords: [sit, seat]
+    joints:
+      head: [.04, .66, 0]
+      neck: [.02, .575, 0]
+      pelvis: [0, .29, 0]
+      l_sho: [.02, .555, .11]
+      l_elb: [.12, .42, .15]
+      l_wri: [.30, .45, .10]
+      r_sho: [.02, .555, -.11]
+      r_elb: [.12, .42, -.15]
+      r_wri: [.30, .45, -.10]
+      l_hip: [0, .27, .07]
+      l_knee: [.24, .27, .08]
+      l_ank: [.26, .03, .08]
+      r_hip: [0, .27, -.07]
+      r_knee: [.24, .27, -.08]
+      r_ank: [.26, .03, -.08]
+
+  sitting-pointing:
+    stance: sitting
+    description: seated, one arm pointing ahead
+    keywords: [point]
+    base: sitting
+    joints:
+      l_elb: [.2, .56, .16]
+      l_wri: [.42, .63, .12]
+
+  sitting-typing:
+    stance: sitting
+    description: seated, both hands forward on a keyboard
+    keywords: [typ, keying, keyboard, laptop]
+    base: sitting
+    joints:
+      l_wri: [.32, .42, .07]
+      r_wri: [.32, .42, -.07]
+
+  sitting-phone:
+    stance: sitting
+    description: seated, holding a phone up in both hands
+    keywords: [phone, photo, text, watch, wrist]
+    base: sitting
+    joints:
+      l_elb: [.12, .40, .14]
+      l_wri: [.24, .52, .04]
+      r_elb: [.12, .40, -.14]
+      r_wri: [.24, .52, -.02]
+
+  sitting-thinking:
+    stance: sitting
+    description: seated, chin on one hand
+    keywords: [think, ponder, puzzl, wonder]
+    base: sitting
+    joints:
+      l_elb: [.18, .44, .12]
+      l_wri: [.12, .60, .04]
+
+  reclining:
+    stance: sitting
+    description: leaning back against something, legs stretched out, hands resting on the belly
+    keywords: [loung, reclin, relax, rest, lean-back, chill]
+    # Phase 2: hands-behind-the-head put the near elbow in front of the face (p3's clay);
+    # the hands rest low instead, so the face reads from any side.
+    joints:
+      head: [-.20, .56, 0]
+      neck: [-.15, .48, 0]
+      pelvis: [0, .14, 0]
+      l_sho: [-.14, .46, .12]
+      l_elb: [-.08, .30, .17]
+      l_wri: [.06, .26, .07]
+      r_sho: [-.14, .46, -.12]
+      r_elb: [-.08, .30, -.17]
+      r_wri: [.06, .26, -.07]
+      l_hip: [0, .12, .07]
+      l_knee: [.26, .14, .08]
+      l_ank: [.50, .05, .08]
+      r_hip: [0, .12, -.07]
+      r_knee: [.26, .14, -.08]
+      r_ank: [.50, .05, -.08]
+
+  reclining-wrist:
+    stance: sitting
+    description: leaning back against something, one wrist raised beside the chin (talking into
+      or reading a watch), the other hand resting on the belly
+    keywords: [reclin+watch, reclin+wrist, loung+watch, loung+wrist, lean-back+watch,
+               reclin+phone, loung+phone]
+    raised: l  # the raised (left) arm is turned to the side away from the camera
+    base: reclining
+    joints:
+      l_elb: [-.10, .36, .18]
+      l_wri: [-.04, .50, .13]
+
+  lying:
+    stance: lying
+    description: lying flat on the back, asleep, hands folded on the chest
+    keywords: [lie, lying, nap, sleep, snooz, doze, slumber, sprawl]
+    # Phase 2: arms folded on the chest, not raised behind the head (the near elbow hid the
+    # face from a low camera).
+    joints:
+      head: [-.44, .09, 0]
+      neck: [-.36, .09, 0]
+      pelvis: [.06, .09, 0]
+      l_sho: [-.33, .10, .12]
+      l_elb: [-.20, .12, .16]
+      l_wri: [-.14, .16, .05]
+      r_sho: [-.33, .10, -.12]
+      r_elb: [-.20, .12, -.16]
+      r_wri: [-.14, .16, -.05]
+      l_hip: [.08, .09, .07]
+      l_knee: [.30, .14, .08]
+      l_ank: [.52, .05, .08]
+      r_hip: [.08, .09, -.07]
+      r_knee: [.30, .14, -.08]
+      r_ank: [.52, .05, -.08]

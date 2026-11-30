@@ -42,6 +42,10 @@ def _paint(p: Paint) -> str:
 _EFFECT_ORDER = {"wobble": 0, "posterize": 1, "monochrome": 2, "glow": 3, "misregister": 4}
 
 
+_RASTER = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+           ".webp": "image/webp"}
+
+
 def _face_css_name(face: FontFace) -> str:
     return face.family
 
@@ -188,6 +192,12 @@ class SvgWriter:
                 f'style="mix-blend-mode:multiply"/>')
 
     def _asset(self, a: Asset) -> str:
+        suffix = Path(a.source).suffix.lower()
+        if suffix in _RASTER:  # painted art: embedded, cropped to fill the box
+            data = base64.b64encode(Path(a.source).read_bytes()).decode()
+            href = f"data:{_RASTER[suffix]};base64,{data}"
+            return (f'<image x="{_n(a.x)}" y="{_n(a.y)}" width="{_n(a.w)}" height="{_n(a.h)}" '
+                    f'preserveAspectRatio="xMidYMid slice" href="{href}" xlink:href="{href}"/>')
         if a.ref not in self._symbols:
             self._symbols[a.ref] = svgutil.as_symbol(Path(a.source).read_text("utf-8"), a.ref)
         use = (f'<use href="#{a.ref}" xlink:href="#{a.ref}" x="{_n(a.x)}" y="{_n(a.y)}" '

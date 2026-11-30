@@ -37,14 +37,32 @@ from ..usage import Usage
 class Context:
     project: Project
     llm: LLM | None = None
-    force: frozenset[str] = frozenset()
+    force: frozenset[str] = frozenset()  # stage names, or one job: `panel-render:p06`
     workers: int = 4
     look: str | None = None  # defaults to the art style in structured/direction.yaml
     only: frozenset[str] | None = None  # restrict per-panel stages to these panels (proofs)
+    imaging: object | None = None  # an `Imaging` service; built on first use (tests inject one)
+    vision: object | None = None  # a `Vision` (pipeline/vision.py); from the LLM unless injected
 
     @property
     def store(self) -> Store:
         return Store(self.project, self.look)
+
+    def require_imaging(self):
+        if self.imaging is None:
+            from ..imaging import Imaging
+            self.imaging = Imaging(self.project)
+        return self.imaging
+
+    def require_vision(self):
+        if self.vision is None:
+            from .vision import LLMVision
+            self.vision = LLMVision(self.require_llm())
+        return self.vision
+
+    def forced(self, stage: str, key: str | None = None) -> bool:
+        """`--force <stage>` forces every job of the stage; `--force <stage>:<id>` one job."""
+        return stage in self.force or (key is not None and key in self.force)
 
     def require_llm(self) -> LLM:
         if self.llm is None:
@@ -57,6 +75,7 @@ class Output:
     content: BaseModel | str | bytes
     model: str = "code"
     usage: Usage | None = None
+    take: str | None = None  # the chosen take of a paid render (recorded in the manifest)
 
 
 @dataclass
@@ -89,7 +108,7 @@ class Decision:
 
 
 def decide(ctx: Context, manifest: Manifest, job: Job) -> Decision:
-    forced = job.stage in ctx.force
+    forced = ctx.forced(job.stage, job.key)
     if not job.output.exists():
         return Decision(Action.RUN, "missing")
     entry = manifest.entries.get(ctx.project.rel(job.output))
@@ -142,6 +161,7 @@ class NullReporter:
 class StageFailed(Exception):
     stage: str
     failures: list[tuple[Job, BaseException]] = field(default_factory=list)
+    tolerated: bool = False  # only tolerated (per-panel) stages failed; the rest ran
 
     def __str__(self) -> str:
         lines = [f"Stage {self.stage!r} failed:"]
@@ -150,11 +170,16 @@ class StageFailed(Exception):
 
 
 def run_stages(
-    ctx: Context, stages: Sequence[Stage], reporter: Reporter | None = None
+    ctx: Context, stages: Sequence[Stage], reporter: Reporter | None = None,
+    tolerate: frozenset[str] | set[str] = frozenset(),
 ) -> dict[Action, int]:
+    """Run each stage's stale jobs. A failure in a stage listed in `tolerate` (per-panel art:
+    the panel shows as a thumbnail) doesn't stop the later stages, so the other panels still
+    finish; those failures are raised together at the end."""
     reporter = reporter or NullReporter()
     manifest = Manifest.load(ctx.project)
     counts = dict.fromkeys(Action, 0)
+    tolerated: list[StageFailed] = []
 
     for stage in stages:
         jobs = stage.jobs(ctx)
@@ -184,14 +209,20 @@ def run_stages(
                 # Writes and manifest updates happen on this thread only.
                 write_output(job.output, out.content)
                 manifest.record(ctx.project, job.output, produced_by=job.produced_by,
-                                model=out.model, inputs=job.inputs, usage=out.usage)
+                                model=out.model, inputs=job.inputs, usage=out.usage,
+                                take=out.take)
                 manifest.save(ctx.project)
                 counts[Action.RUN] += 1
                 reporter.job_finished(job, d, None)
 
         reporter.stage_finished(stage.name)
-        if failures:
+        if failures and stage.name in tolerate:
+            tolerated.append(StageFailed(stage.name, failures))
+        elif failures:
             raise StageFailed(stage.name, failures)
+    if tolerated:
+        raise StageFailed(tolerated[0].stage, [f for t in tolerated for f in t.failures],
+                          tolerated=True)
     return counts
 
 

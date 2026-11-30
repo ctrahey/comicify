@@ -56,7 +56,8 @@ def _in_comic(rel: str, look: str) -> bool:
     """Storyboard files, plus this look's art: other looks are not part of this comic."""
     for prefix in ("assets/", "structured/looks/"):
         if rel.startswith(prefix):
-            return rel[len(prefix):].split("/", 1)[0] == look
+            top = rel[len(prefix):].split("/", 1)[0]
+            return top == look or (prefix == "assets/" and top == "blocking")
     return True
 
 
@@ -191,7 +192,7 @@ def colophon_page(data: ColophonData, theme: Theme, width: int, height: int,
                f"{t.duration_s:.0f}s"] if data.complete else ["—", "—", "—", "—"])
     row(["This comic", "", str(sum(r.artifacts for r in data.stages)), *totals], body, ink,
         False)
-    notes = [f"Project to date: {data.spent_calls} LLM calls, {_k(data.spent.input_tokens)} input "
+    notes = [f"Project to date: {data.spent_calls} paid calls, {_k(data.spent.input_tokens)} input "
              f"+ {_k(data.spent.output_tokens)} output tokens, {_usd(data.spent_cost)} "
              f"(incl. clarification, regenerations, and other looks).",
              "Ranked by output tokens. Prices: genai-prices published rates; cache hits are "

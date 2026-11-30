@@ -1,0 +1,18 @@
+{#
+  Character model sheet prompt (text-to-image). Filled by comicify.compiler from
+  structured/characters/<id>.yaml and the look's art pack (creativity spike E6).
+  One sheet per character per look; every panel showing any part of the
+  character gets it as a reference image.
+#}
+{% if group %}
+Group model sheet for a comic, {{ style }}, on a plain white page. Top row: the whole group
+together, front view, then three-quarter view, consistent proportions and colors; each member
+clearly distinct.{% if members %} The group has {{ members }} members: draw that many, no more.{% endif %}
+Every member is one of these, and nothing else (no people unless listed): {{ species }}. Bottom row: close-ups of the members' faces showing expressions: {{ expressions }}.
+{% else %}
+Character model sheet for a comic, {{ style }}, on a plain white page. Top row: the same
+character full-body in a turnaround: front, three-quarter, side profile, back; consistent
+proportions and costume. Bottom row: four head close-ups showing expressions: {{ expressions }}.
+{% endif %}
+{{ label }}: {{ who }}
+No text, no labels, no captions.

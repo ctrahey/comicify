@@ -1,0 +1,80 @@
+# Expression vocabulary for compiled panel prompts (Phase 2).
+#
+# The shot list gives each character a free-text `expression` slug per panel; the
+# compiler spells the face out so the image model draws that expression and not a
+# generic smile. A slug matches an entry by its keywords (longest keyword wins, like the
+# pose library); an unknown slug passes through as "<words> expression".
+# `state: true` marks a condition that legitimately lasts across panels (asleep), so the
+# editorial lint doesn't flag a run of it.
+
+expressions:
+  smug:
+    face: half-lidded eyes, one corner of the mouth curled up in a self-satisfied smirk
+    keywords: [smug, cocky, self-satisf, sly, superior, showing-off, show-off]
+  proud:
+    face: chin up, chest out, a wide confident grin
+    keywords: [proud, boast, brag, triumphant]
+  friendly:
+    face: soft eyes and a warm open smile
+    keywords: [friend, warm, kind, smil, welcom]
+  content:
+    face: relaxed eyes and a small calm smile
+    keywords: [content, calm, serene, peaceful, placid, easygoing]
+  pleasant-oblivious:
+    face: a mild pleasant smile, eyes looking ahead, unaware of the drama around
+    keywords: [oblivious, unaware, pleasant, cheerful-unaware]
+  cheering:
+    face: mouth wide open shouting with joy, eyes bright
+    keywords: [cheer, jubil, elat, ecstat, overjoy, excit, thrill, delight, celebrat]
+  laughing:
+    face: eyes squeezed shut, mouth wide open laughing
+    keywords: [laugh, giggl, chuckl]
+  determined:
+    face: narrowed eyes, brows drawn down, jaw set
+    keywords: [determin, focus, intent, resolute, fierce, competitive]
+  drowsy:
+    face: heavy half-closed eyelids and a lazy, slack smile
+    keywords: [drows, sleepy, yawn, lazy, tired, groggy]
+  sleeping:
+    face: eyes closed, mouth slightly open, completely relaxed
+    keywords: [sleep, asleep, snor, doz, slumber, nap]
+    state: true
+  startled:
+    face: eyes wide open with tiny pupils, brows shot up, mouth open
+    keywords: [startl, shock, stun, aghast, jolt, gasp, awake]
+  surprised:
+    face: raised brows, round eyes, a small open mouth
+    keywords: [surpris, amaz, astonish, wonder]
+  mildly-surprised:
+    face: brows slightly raised, a small pleased "oh" of a mouth
+    keywords: [mildly-surpris, slightly-surpris, pleasantly-surpris]
+  panicked:
+    face: wide frantic eyes, brows up and together, teeth clenched in a grimace
+    keywords: [panic, frantic, alarm, desperat, horrif, terrif, frighten, scared]
+  worried:
+    face: brows tilted up in the middle, a tight wavering mouth
+    keywords: [worr, anxious, nervous, uneasy, concern]
+  angry:
+    face: brows slammed down, eyes narrowed, teeth bared
+    keywords: [angr, furious, annoy, irritat, frustrat, mad, cross]
+  sad:
+    face: drooping eyes and brows, a downturned mouth
+    keywords: [sad, glum, dejected, disappoint, defeat, crestfallen, sorry]
+  confused:
+    face: one brow raised, the other lowered, mouth twisted to one side
+    keywords: [confus, puzzl, baffl, perplex, quizzical]
+  whispering:
+    face: leaning in, eyes darting sideways, a hand cupped by the mouth
+    keywords: [whisper, gossip, secret, conspirat, murmur]
+  bored:
+    face: flat half-lidded eyes, mouth a straight line
+    keywords: [bored, unimpress, indiffer, blase]
+  relieved:
+    face: closed eyes, brows relaxed, a long exhaled smile
+    keywords: [reliev, phew]
+  embarrassed:
+    face: a sheepish lopsided smile, eyes looking away, blushing
+    keywords: [embarrass, sheepish, awkward, blush]
+  neutral:
+    face: a relaxed neutral face
+    keywords: [neutral, blank, plain]
