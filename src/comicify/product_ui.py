@@ -44,7 +44,7 @@ LEGIBLE_SHOTS = {Shot.INSERT, Shot.EXTREME_CLOSE_UP, Shot.CLOSE_UP, Shot.OVER_TH
 LARGE_SCALE = 1.5
 KEY_COLOR = (255, 0, 255)  # the blank screen the model keeps for a composite
 KEY_HEX = "#FF00FF"
-SCREEN_VERSION = 5  # bump when the screen rule, compositing or comparison changes
+SCREEN_VERSION = 6  # bump when the screen rule, compositing or comparison changes
 _TONE = {"accent": "highlighted", "positive": "green", "negative": "red"}
 _SLUG = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b")
 _QUOTED = re.compile(r"(?<![A-Za-z])['\"‘“]([^'\"’”]{2,}?)['\"’”](?![A-Za-z])")
@@ -527,6 +527,26 @@ def key_mask(im):
     return (r > 150) & (b > 150) & (g < 110) & (np.abs(r - b) < 100) & (r - g > 90)
 
 
+KEY_GROW_STEPS = 3  # times the key search area widens when the key runs past it
+
+
+def _touching(mask, reg, size) -> str:
+    """The sides ('l', 't', 'r', 'b') where key pixels reach the search area's border
+    (and the border is not the image's own edge)."""
+    W, H = size
+    x0, y0, x1, y1 = reg
+    out = ""
+    if x0 > 0 and mask[y0:y1, x0].any():
+        out += "l"
+    if y0 > 0 and mask[y0, x0:x1].any():
+        out += "t"
+    if x1 < W and mask[y0:y1, x1 - 1].any():
+        out += "r"
+    if y1 < H and mask[y1 - 1, x0:x1].any():
+        out += "b"
+    return out
+
+
 def composite_screen(art, window, rect, glass, raster):
     """Fill the screen the model kept blank with the exact screen.
 
@@ -551,7 +571,19 @@ def composite_screen(art, window, rect, glass, raster):
     else:
         g, reg, planned_area = None, [0, 0, W, H], None
     mask = np.zeros((H, W), dtype=bool)
-    mask[reg[1]:reg[3], reg[0]:reg[2]] = key_mask(art.crop(tuple(reg)))
+    for _ in range(KEY_GROW_STEPS + 1):
+        mask[:] = False
+        mask[reg[1]:reg[3], reg[0]:reg[2]] = key_mask(art.crop(tuple(reg)))
+        grow = _touching(mask, reg, (W, H))
+        if not grow or g is None:
+            break
+        # the drawn screen runs past the search area (drawn larger than planned): widen
+        # toward the sides it touches, so no strip of key color is left unfilled
+        gw, gh = g[2] - g[0], g[3] - g[1]
+        reg = [max(0, int(reg[0] - gw * .5)) if "l" in grow else reg[0],
+               max(0, int(reg[1] - gh * .5)) if "t" in grow else reg[1],
+               min(W, int(reg[2] + gw * .5) + 1) if "r" in grow else reg[2],
+               min(H, int(reg[3] + gh * .5) + 1) if "b" in grow else reg[3]]
     n = int(mask.sum())
     need = KEY_MIN_SHARE * planned_area if planned_area else 400
     out = art.copy()

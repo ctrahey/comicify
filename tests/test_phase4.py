@@ -409,3 +409,11 @@ def test_composite_cut_by_the_frame_lays_the_screen_out_in_its_visible_part():
     assert found is not None and "visible part" in note
     assert sizes[-1][1] <= 250 - 100 + 3  # the screen's layout ends at the frame
     assert tuple(np.asarray(out)[200, 200]) == (10, 20, 200)
+
+
+def test_composite_follows_a_screen_drawn_past_its_search_area():
+    art = _key_art(size=(600, 300), glass=(150, 100, 420, 200))  # far wider than planned
+    glass = [150 / 600, 100 / 300, 250 / 600, 200 / 300]
+    out, found, note = composite_screen(art, [0, 0, 600, 300], Rect(600, 300), glass, _raster)
+    assert found is not None and found[2] * 600 >= 415
+    assert not key_mask(out).any()  # no strip of key color left
