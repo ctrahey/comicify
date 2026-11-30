@@ -42,7 +42,7 @@ from .vision import CastEntry, Line, problems, vision_version
 MAX_ATTEMPTS = 3
 REFUSAL_RETRIES = 2  # content-policy refusals asked again per attempt (not billed)
 REMOVE_TEMPLATE = "panel-render/remove.md.j2"
-POSTART_VERSION = 3
+POSTART_VERSION = 4
 VERIFY_MAX_SIDE = 1400
 
 
@@ -328,6 +328,8 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
             if r.kind != "face" or r.who not in cast or r.who in groups:
                 continue  # crowds: vision judges them; a member's face isn't a cast face
             b = to_panel((r.x_min, r.y_min, r.x_max, r.y_max), win, clean_im.size, rect)
+            if not (0 <= (b[0] + b[2]) / 2 <= rect.w and 0 <= (b[1] + b[3]) / 2 <= rect.h):
+                continue  # centered outside the panel: not a face the reader sees
             out[r.who] = nearer_plan(out[r.who], b, plan.get(r.who)) if r.who in out else b
         return out
 

@@ -406,3 +406,13 @@ def test_vision_calls_are_cached_by_image_content(tmp_path, monkeypatch):
     stages = [e.stage for e in ledger(project)]
     assert stages.count("vision-faces") == 3
 
+
+
+def test_verify_matches_a_cast_id_echoed_with_other_casing():
+    """Vision may answer 'Ada' for the cast id `ada`: that is the character, not a miss."""
+    from comicify.pipeline.vision import CharacterCheck, Check, problems
+    c = Check(characters=[CharacterCheck(who="Ada", count=1, face_hidden_by_lettering=False)],
+              other_people=0, ghost_balloons=False, stray_lettering=False, misattributed=[], notes="")
+    assert problems(c, ["ada"], {}) == []
+    c.characters[0].count = 0
+    assert problems(c, ["ada"], {}) == ["ada missing"]

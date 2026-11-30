@@ -113,13 +113,16 @@ def screen_nodes(screen: Screen, box: Box, theme: Theme, *, full: bool = False) 
             groups[-1].append(el)
         else:
             groups.append([el])
+    if screen.title:  # the title bar's words are on the screen too (checked as such)
+        groups.insert(0, [ScreenElement(kind=K.TEXT, content=screen.title)])
     # a composite fills a painted screen: start from larger type (read at page size)
     scales = (1.7, 1.5, 1.3, 1.15) if full else ()
     for scale in (*scales, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35):
         # Device type scales with the screen, but never below legibility.
         font = base.scaled(max(scale * inner.h / 300, 12 / base.size))
         rows = [_button_row(g, inner, font, theme) if len(g) > 1 else
-                _row(g[0], inner, font, theme, bars.get(screen.elements.index(g[0])))
+                _row(g[0], inner, font, theme, bars.get(screen.elements.index(g[0]))
+                     if g[0] in screen.elements else None)
                 for g in groups]
         gap = font.size * 0.45
         total = sum(r.height for r in rows) + gap * max(0, len(rows) - 1)

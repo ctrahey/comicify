@@ -144,11 +144,21 @@ def _media(data: bytes) -> str:
     return "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
 
 
+def _key(who: str | None) -> str:
+    """A cast id as vision may echo it: 'Ada' or ' ada ' for `ada` (a vision answer naming
+    the character by its capitalized id failed four panels as missing)."""
+    return (who or "").strip().casefold()
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return _key(a) == _key(b)
+
+
 def face_covered(c: Check, who: str, cover: dict[str, float | None]) -> bool:
     from ..lettering.postart import FACE_COVER_MAX
     if cover.get(who) is not None:
         return cover[who] > FACE_COVER_MAX
-    x = next((x for x in c.characters if x.who == who), None)
+    x = next((x for x in c.characters if _same(x.who, who)), None)
     return bool(x and x.face_hidden_by_lettering)
 
 
@@ -158,9 +168,9 @@ def problems(c: Check, cast: list[str], cover: dict[str, float | None],
     `partial`: characters the shot list shows only in part (a wrist in an insert): not
     finding them isn't a failure, two of them still is."""
     out = []
-    by = {x.who: x for x in c.characters}
+    by = {_key(x.who): x for x in c.characters}
     for w in cast:
-        x = by.get(w)
+        x = by.get(_key(w))
         if (not x or x.count == 0) and w in partial:
             continue
         if not x or x.count == 0:
