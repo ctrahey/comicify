@@ -73,7 +73,7 @@ def test_dialogue_sides_links_turns_and_sources():
                [("speech", "Hey Aria.", "boss", None), ("speech", "Hi!", "aria", "earpiece")],
                props=[{"prop": "earpiece", "held_by": "boss"}]),
         _panel("p3", [("trainee", .2, {"visible": "partial"})],
-               [("speech", "Mine.", "trainee", None), ("speech", "Out here.", "hank", None)],
+               [("speech", "Mine.", "trainee", None), ("speech", "Out here.", "visitor", None)],
                beat="b2"))
     d = derive_dialogue(sl, STORY, _comic("p1", "p2", "p3"), PROPS)
     assert [c.id for c in d.conversations] == ["conv-park", "conv-office"]
