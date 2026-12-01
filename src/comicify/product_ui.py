@@ -44,7 +44,7 @@ LEGIBLE_SHOTS = {Shot.INSERT, Shot.EXTREME_CLOSE_UP, Shot.CLOSE_UP, Shot.OVER_TH
 LARGE_SCALE = 1.5
 KEY_COLOR = (255, 0, 255)  # the blank screen the model keeps for a composite
 KEY_HEX = "#FF00FF"
-SCREEN_VERSION = 8  # bump when the screen rule, compositing or comparison changes
+SCREEN_VERSION = 9  # bump when the screen rule, compositing or comparison changes
 _TONE = {"accent": "highlighted", "positive": "green", "negative": "red"}
 _SLUG = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b")
 _QUOTED = re.compile(r"(?<![A-Za-z])['\"‘“]([^'\"’”]{2,}?)['\"’”](?![A-Za-z])")
@@ -550,6 +550,20 @@ def _touching(mask, reg, size) -> str:
     return out
 
 
+KEY_DENSE = 0.2  # a screen row/column holds at least this share of the fullest one's key px
+
+
+def _dense_box(mask) -> list[int]:
+    """The key-colored screen's box: the span of rows and columns dense with key pixels.
+    Scattered key-colored art (magenta dots in a circuit backdrop) adds a few pixels per
+    column and would stretch a percentile box far past the drawn screen."""
+    import numpy as np
+    cols, rows = mask.sum(0), mask.sum(1)
+    xs = np.nonzero(cols >= KEY_DENSE * cols.max())[0]
+    ys = np.nonzero(rows >= KEY_DENSE * rows.max())[0]
+    return [int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1]
+
+
 def composite_screen(art, window, rect, glass, raster):
     """Fill the screen the model kept blank with the exact screen.
 
@@ -601,9 +615,10 @@ def composite_screen(art, window, rect, glass, raster):
         out.paste(scr, (bx[0], bx[1]), m)
         return out, None, (f"no key-color screen found ({n} px); the screen was placed where "
                            f"planned")
-    ys, xs = np.nonzero(mask)
-    bx = [int(np.percentile(xs, 0.5)), int(np.percentile(ys, 0.5)),
-          int(np.percentile(xs, 99.5)) + 1, int(np.percentile(ys, 99.5)) + 1]
+    bx = _dense_box(mask)
+    stray = np.ones_like(mask)
+    stray[bx[1]:bx[3], bx[0]:bx[2]] = False
+    mask[stray] = False  # key-colored art outside the screen (glowing dots) isn't screen
     p = KEY_PAD
     box = [max(0, bx[0] - p), max(0, bx[1] - p), min(W, bx[2] + p), min(H, bx[3] + p)]
     # the words go where the reader sees them: a drawn screen the panel's frame cuts gets

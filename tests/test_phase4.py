@@ -171,6 +171,22 @@ def test_composite_fills_the_drawn_screen_shape_only():
     assert not key_mask(out).any()
 
 
+def test_composite_ignores_key_colored_dots_beside_the_screen():
+    # a circuit backdrop's magenta dots near the screen: the screen's box (and so where
+    # its words are centered) stays the drawn screen's, not stretched out to the dots
+    a = np.asarray(_key_art()).copy()
+    for x in range(262, 300, 9):
+        for y in range(105, 195, 30):
+            a[y:y + 4, x:x + 4] = (255, 0, 255)
+    art = Image.fromarray(a)
+    glass = [150 / 400, 100 / 300, 250 / 400, 200 / 300]
+    out, found, _ = composite_screen(art, [0, 0, 400, 300], Rect(400, 300), glass, _raster)
+    assert found is not None and found[2] * 400 <= 252
+    o = np.asarray(out)
+    assert tuple(o[150, 200]) == (10, 20, 200)  # screen filled
+    assert tuple(o[106, 263]) == (255, 0, 255)  # a dot is art, left as drawn
+
+
 def test_composite_without_key_color_places_the_screen_as_planned():
     art = Image.new("RGB", (400, 300), (90, 140, 60))
     out, found, note = composite_screen(art, [0, 0, 400, 300], Rect(400, 300),

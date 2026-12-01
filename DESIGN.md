@@ -488,7 +488,9 @@ Code: `budget.py`, `pipeline/render_loop.py` (takes), `compiler.py` + art pack
   and stop short of it, uncapped in length; a group's line aims at its nearest drawn
   member (vision-faces boxes group members); SFX keep off tails, bubbles, badges and
   connectors as well as faces and screens; the model's own inset frame (a near-white
-  margin closed by a full-width dark line) is detected and the crop kept inside it;
+  margin closed by a thin full-width dark line, at most 2% of the side) is detected and
+  the crop kept inside it (dark art running to the edge is no frame: reading it as one
+  cropped 12% a side and drew every dark insert's device ~1.7× its planned size);
   verify reports how many group members were drawn and a large overshoot (>1.5× the
   stated size + 1) is a warning, never a failure.
 - **Poses**: reclining and lying keep the hands low; `reclining-wrist` raises one wrist
@@ -532,7 +534,9 @@ Code: `product_ui.py` (the rule, words, comparison, lints), `render/screens.py`
   prompt asks for the device "exactly where it is in image 1", worn by its holder,
   with a perfectly flat magenta screen, and drops the description's screen words
   (everything after the first quote or colon). After the removal edit and
-  registration, code finds the key pixels near the planned glass, renders the screen
+  registration, code finds the key pixels near the planned glass (the screen's box is
+  the span of rows and columns dense with key pixels, so magenta dots in a circuit
+  backdrop don't stretch it and push the centered words off the glass), renders the screen
   at that box's size (larger type than a code-drawn insert: it's read at page size)
   and pastes it through the key mask, dilated over the antialiased fringe, so a paw
   across the screen stays on top. The composited take is `takes/<panel>-<n>-screen.*`
