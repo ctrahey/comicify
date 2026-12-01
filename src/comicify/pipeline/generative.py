@@ -44,7 +44,7 @@ from .blocking import blocking_panels, composition, load_blocking, load_layout
 from .core import Context, Job, Output
 
 SHEET_VERSION = 1
-REQUEST_VERSION = 5
+REQUEST_VERSION = 6
 RENDER_VERSION = 2
 STYLE_VERSION = 1
 CROP_VERSION = 1
@@ -326,7 +326,7 @@ def compile_request(ctx: Context, pid: str, comp: Composition | None = None) -> 
         set_=st.set(panel.set) if st.path(Set, panel.set).exists() else None, props=props,
         comp=comp, groups=_groups(ctx), ref_index=ref_index,
         placeholders=[(b.role, b.name) if b.name else b.role for b in blocking.boxes], screens=screens, lettered=lettered,
-        screen=screen)
+        screen=screen, device_box=blocking.device.body if blocking.device else None)
     first = st.blocking_dir(pid) / ("lettered.png" if lettered else "clay.png")
     images = [first, *(st.character_sheet_path(c) for c in cast),
               *([style] if styled else [])]

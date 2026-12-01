@@ -279,6 +279,16 @@ def test_inset_frame_is_found_and_the_window_kept_inside_it():
     sky = Image.new("RGB", (400, 300), (250, 250, 250))
     ImageDraw.Draw(sky).rectangle((0, 120, 400, 300), fill=(60, 140, 60))
     assert inset_frame(sky) is None
+    # dark full-bleed art is no border line, however far in the dark goes
+    assert inset_frame(Image.new("RGB", (400, 300), (40, 45, 50))) is None
+    night = Image.new("RGB", (400, 300), (40, 45, 50))
+    ImageDraw.Draw(night).rectangle((60, 50, 340, 250), fill=(240, 240, 240))
+    assert inset_frame(night) is None
+    # a white margin and a border line around dark art is still a frame
+    framed = Image.new("RGB", (400, 300), (250, 250, 250))
+    ImageDraw.Draw(framed).rectangle((20, 30, 379, 269), fill=(30, 30, 30))
+    box = inset_frame(framed)
+    assert box is not None and 20 < box[0] < 40 and 30 < box[1] < 50
 
 
 def test_crowd_lines_aim_at_a_drawn_member(tmp_path):

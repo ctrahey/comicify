@@ -42,7 +42,7 @@ from .vision import CastEntry, Line, problems, vision_version
 MAX_ATTEMPTS = 3
 REFUSAL_RETRIES = 2  # content-policy refusals asked again per attempt (not billed)
 REMOVE_TEMPLATE = "panel-render/remove.md.j2"
-POSTART_VERSION = 5
+POSTART_VERSION = 6
 VERIFY_MAX_SIDE = 1400
 
 
@@ -428,7 +428,12 @@ def _check(a: Attempt, vision, layout: PanelLayout, sp, rect: Rect, cast, groups
         if cut:
             seen = visible_share(main, rect)
             where = f"the panel's {' and '.join(cut)} edge"
-            if seen < MIN_VISIBLE:
+            grown = (size_vs_plan(glass_px, screen.get("glass"), rect)
+                     if glass_px is not None else None)
+            if grown is not None and grown >= OVERSIZE:
+                probs.append(f"staging: the screen is drawn at {grown:.0%} of its planned "
+                             f"size and runs into {where}")
+            elif seen < MIN_VISIBLE:
                 probs.append(f"staging: the screen runs off {where} ({seen:.0%} of it "
                              f"in the panel)")
             else:
@@ -445,6 +450,20 @@ EDGE_GLASS = 0.06  # …plus this share of the screen's own size (its bezel woul
 
 
 MIN_VISIBLE = 0.8  # a legible screen keeps at least this share of itself inside the panel
+
+
+OVERSIZE = 1.4  # a screen drawn this much bigger (bounding-box area) than planned, that the
+#                frame cuts, is a staging failure (1.3 failed a hand-held phone at 132%)
+
+
+def size_vs_plan(box, glass, rect: Rect) -> float | None:
+    """A drawn screen's area (panel px) over its planned glass's (panel share), or None."""
+    if not glass:
+        return None
+    planned = (glass[2] - glass[0]) * rect.w * (glass[3] - glass[1]) * rect.h
+    if planned <= 0:
+        return None
+    return (box[2] - box[0]) * (box[3] - box[1]) / planned
 
 
 def visible_share(box, rect: Rect) -> float:

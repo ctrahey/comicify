@@ -254,16 +254,23 @@ def tail_boxes(letters: list[Letter], pad: float = 8.0) -> list[Box]:
 # --- the model's own inset frame ------------------------------------------------------------
 
 
+BORDER_LINE_MAX = 0.02  # a drawn border line is at most this share of the side it closes
+
+
 def inset_frame(im: Image.Image, max_frac: float = .12) -> Box | None:
     """The box inside a frame the model drew itself (a near-white margin closed by a dark
     border line; live run, p8/p9), or None when the art is full-bleed. Deterministic: only a
-    white band that ends in a dark *full-width* line counts, so a pale sky never does."""
+    white band that ends in a dark *full-width* line counts, so a pale sky never does; and a
+    border line is thin, so dark full-bleed art (a night scene, a dark room) never does:
+    read as a "line" running to the search limit, it cropped every side by `max_frac` and
+    blew the panel's subject up ~1.7x, cut by the frame."""
     a = np.asarray(im.convert("L"), dtype=np.float32)
     H, W = a.shape
 
     def depth(lines: np.ndarray) -> int:
         n = len(lines)
         limit = int(n * max_frac)
+        line_max = max(6, int(n * BORDER_LINE_MAX))
         mean, std = lines.mean(axis=1), lines.std(axis=1)
         k = 0
         while k < limit and mean[k] > 238 and std[k] < 14:
@@ -273,8 +280,13 @@ def inset_frame(im: Image.Image, max_frac: float = .12) -> Box | None:
             j += 1  # the antialiased edge of the border line
         if j >= limit or mean[j] >= 100:
             return 0
-        while j < limit and mean[j] < 100:
+        start = j
+        while j < limit and mean[j] < 100 and j - start < line_max:
             j += 1  # the border line itself
+        if j - start >= line_max and (j >= limit or mean[j] < 100):
+            if k == 0:
+                return 0  # dark from the edge inwards: the art itself, not a border line
+            j = start + line_max  # a white margin, then a line into dark art: cut at the line
         return min(j + 2, limit)
 
     top, bottom = depth(a), depth(a[::-1])

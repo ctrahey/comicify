@@ -44,7 +44,7 @@ LEGIBLE_SHOTS = {Shot.INSERT, Shot.EXTREME_CLOSE_UP, Shot.CLOSE_UP, Shot.OVER_TH
 LARGE_SCALE = 1.5
 KEY_COLOR = (255, 0, 255)  # the blank screen the model keeps for a composite
 KEY_HEX = "#FF00FF"
-SCREEN_VERSION = 6  # bump when the screen rule, compositing or comparison changes
+SCREEN_VERSION = 8  # bump when the screen rule, compositing or comparison changes
 _TONE = {"accent": "highlighted", "positive": "green", "negative": "red"}
 _SLUG = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b")
 _QUOTED = re.compile(r"(?<![A-Za-z])['\"‘“]([^'\"’”]{2,}?)['\"’”](?![A-Za-z])")
@@ -132,8 +132,10 @@ def ui_words(s: Screen) -> list[str]:
     return [w for w in out if w.strip("' ")]
 
 
-def screen_ui(s: Screen, plan: ScreenPlan, holder: str | None = None) -> str:
-    """The panel prompt's screen sentence(s). `holder`: the wearer's name, if any."""
+def screen_ui(s: Screen, plan: ScreenPlan, holder: str | None = None,
+              sized: bool = False) -> str:
+    """The panel prompt's screen sentence(s). `holder`: the wearer's name, if any. `sized`:
+    the prompt states the device's planned size elsewhere, so it isn't called large."""
     dev = plan.device
     if plan.mode == "composite":
         worn = ""
@@ -142,7 +144,8 @@ def screen_ui(s: Screen, plan: ScreenPlan, holder: str | None = None) -> str:
                     f"{holder}'s own furry forearm reaching in from the bottom edge")
         elif holder:
             worn = f", in {holder}'s hand"
-        return (f"The {dev} is large and clearly visible{worn}, exactly where it is in image "
+        big = "clearly visible" if sized else "large and clearly visible"
+        return (f"The {dev} is {big}{worn}, exactly where it is in image "
                 f"1. Its "
                 f"screen is a blank, flat, solid magenta ({KEY_HEX}) area, exactly as in image "
                 f"1: keep it perfectly flat magenta, with no text, icons, reflections or "

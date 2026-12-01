@@ -276,14 +276,17 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
                  groups: set[str], ref_index: dict[str, int],
                  placeholders: list[str] = (), screens: bool = False,
                  lettered: bool = False, screen=None,
-                 style_ref: int | None = None) -> CompiledPrompt:
+                 style_ref: int | None = None,
+                 device_box: list[float] | None = None) -> CompiledPrompt:
     """`ref_index`: character id → 1-based image number of their sheet (image 1 is the clay).
     `screen`: (Screen, ScreenPlan) of the panel's product screen (Phase 4): only its on-screen
     words reach the prompt, or, for a composite, a blank key-color screen. `placeholders`:
     the blocking's boxes as roles, or (role, set furniture name) pairs (Phase 6).
     `style_ref`: the image number of a style reference (a character-less object panel: a
     crop of a painted panel of the same set); the object then sits in its set, drawn to the
-    frame's edges, rather than on the shot's plain wash."""
+    frame's edges, rather than on the shot's plain wash. `device_box`: a composite screen
+    device's planned body [x0, y0, x1, y1] (panel share); with a style reference, the prompt
+    states that size, since a reference cropped close otherwise draws the device too big."""
     from .blocking.plan import shoulder_of
     from .product_ui import screen_ui
     shoulder = shoulder_of(panel, groups)
@@ -321,7 +324,9 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
             continue
         holder = characters.get(pp.held_by) if pp.held_by else None
         held.append(f"{prop.name} ({holder.name}'s)" if holder else prop.name)
-    shot_words = ", ".join(x for x in (SHOT.get(shot, _words(panel.shot)),
+    sized = bool(style_ref and device_box and screen)
+    shot_name = "insert shot of the object" if sized and shot == Shot.INSERT else None
+    shot_words = ", ".join(x for x in (shot_name or SHOT.get(shot, _words(panel.shot)),
                                        ANGLE.get(str(panel.angle), "")) if x)
     parts = {
         "style": _style(art),
@@ -332,7 +337,8 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
         "figures": figures,
         "count": count_phrase(names, group_names),
         "props": ("Props: " + ", ".join(held)) if held else "",
-        "screens": (screen_ui(*screen, holder=_holder(screen[1], characters)) if screen else
+        "screens": (screen_ui(*screen, holder=_holder(screen[1], characters), sized=sized)
+                    if screen else
                     "Device screens show a simple, clean app interface." if screens else ""),
         "screen_mode": screen[1].mode if screen else "",
         "placeholders": " and ".join(dict.fromkeys(
@@ -340,7 +346,8 @@ def panel_prompt(panel: Panel, *, characters: dict[str, Character], art: ArtPack
             else placeholder_name(p, set_) for p in placeholders)),
         "background": background_phrase(art, Shot.WIDE if style_ref else shot, set_name),
         "style_ref": style_ref or 0,
-        "environment": _environment(panel, props, screen, set_name) if style_ref else "",
+        "environment": (_environment(panel, props, screen, set_name,
+                                     device_box if sized else None) if style_ref else ""),
         "light": _sentence(panel.light) if panel.light else "soft daylight",
         "headroom": headroom_phrase(comp),
         "lettered": lettered,
@@ -362,13 +369,38 @@ def _holder(plan, characters: dict[str, Character]) -> str | None:
     return ch.name if ch else None
 
 
-def _environment(panel: Panel, props: dict[str, Prop], screen, set_name: str) -> str:
-    """Where a character-less panel's object sits: in its set, never floating."""
+def _environment(panel: Panel, props: dict[str, Prop], screen, set_name: str,
+                 device_box: list[float] | None = None) -> str:
+    """Where a character-less panel's object sits: in its set, never floating; and, with
+    its planned box, at the size image 1 gives it, clear of the frame's edges."""
     if screen is not None:
         thing = screen[1].device
     else:
         named = [props[pp.prop].name for pp in panel.props if pp.prop in props]
         thing = named[0] if named else "subject"
+    size = ""
+    if device_box:
+        size = (f" {size_phrase(device_box)}"
+                f" Draw it no bigger than in image 1, so the frame never cuts it.")
     return (f"The {thing} is part of {set_name}: draw the setting around and behind it all "
             f"the way to every edge of the frame, so it never floats on a blank or plain "
-            f"background.")
+            f"background.{size}")
+
+
+def _pct(v: float) -> int:
+    return max(5, min(100, int(round(v * 20)) * 5))
+
+
+def size_phrase(box: list[float]) -> str:
+    """An object's planned size and its margins, from its box (panel share)."""
+    x0, y0, x1, y1 = (max(0.0, min(1.0, v)) for v in box)
+    edges = [e for e, m in (("left", x0), ("top", y0), ("right", 1 - x1), ("bottom", 1 - y1))
+             if m >= 0.02]
+    clear = (f", with the setting showing between it and the frame's {_and(edges)} "
+             f"{'edge' if len(edges) == 1 else 'edges'}") if edges else ""
+    return (f"It is the size and shape of the dark device in image 1: about {_pct(x1 - x0)}% "
+            f"of the frame's width and {_pct(y1 - y0)}% of its height{clear}.")
+
+
+def _and(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]

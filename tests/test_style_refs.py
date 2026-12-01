@@ -17,7 +17,8 @@ from comicify.pipeline.generative import (
     PanelRequest, clear_of_faces, style_candidates, style_crop, styled_panels,
 )
 from comicify.pipeline.look import FontsStage, PANEL_STAGES
-from comicify.pipeline.render_loop import edges_cut
+from comicify.compiler import size_phrase
+from comicify.pipeline.render_loop import OVERSIZE, edges_cut, size_vs_plan
 from comicify.render.screens import Box, plate
 from comicify.store import Store
 
@@ -81,6 +82,13 @@ def test_styled_insert_renders_after_its_source_and_tracks_its_bytes(tmp_path):
     n = len(req.images)
     assert f"Image {n} is a style reference only" in req.args["prompt"]
     assert "never floats on a blank" in req.args["prompt"]
+    # the reference sets no scale; a composite device keeps its planned size, clear of edges
+    assert "take no scale or framing from it" in req.args["prompt"]
+    assert req.screen is not None and req.screen.mode == "composite"
+    assert "% of the frame's width" in req.args["prompt"]
+    assert "no bigger than in image 1" in req.args["prompt"]
+    assert "large and clearly visible" not in req.args["prompt"]
+    assert "filling the frame" not in req.args["prompt"]
     # the source's request has no style image
     src_req = yamlio.read_model(st.panel_request_path(source), PanelRequest)
     assert not any(p.endswith(".style.png") for p in src_req.images)
@@ -125,3 +133,20 @@ def test_a_screen_mostly_inside_the_frame_still_reads():
     assert visible_share([600, 40, 860, 260], r) == 1.0
     assert 0.85 < visible_share([600, 100, 860, 330], r) < 0.9
     assert visible_share([600, 100, 1100, 400], r) < 0.5
+
+
+def test_size_phrase_states_the_planned_share_and_margins():
+    text = size_phrase([0.31, 0.105, 0.69, 0.895])
+    assert "about 40% of the frame's width and 80% of its height" in text
+    assert "left, top, right and bottom edges" in text
+    flush = size_phrase([0.0, 0.2, 0.6, 1.0])  # planned against the left and bottom edges
+    assert "top and right edges" in flush and "left" not in flush
+    assert "edge" not in size_phrase([0.0, 0.0, 1.0, 1.0])
+
+
+def test_a_screen_drawn_far_bigger_than_planned_is_measured():
+    r = Rect(1000, 500)
+    glass = [0.3, 0.2, 0.7, 0.8]  # 400 x 300 px planned
+    assert size_vs_plan([300, 100, 700, 400], glass, r) == 1.0
+    assert size_vs_plan([200, 0, 800, 450], glass, r) >= OVERSIZE  # 600 x 450: 225%
+    assert size_vs_plan([300, 100, 700, 400], None, r) is None
